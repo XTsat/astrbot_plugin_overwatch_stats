@@ -40,13 +40,13 @@ async def ow_esports(plugin, event: AstrMessageEvent):
         img_bytes, error_data, err_code = await plugin._fetch_image('/ow-esports/image')
         if img_bytes:
             success = True
-            async for r in plugin._send_image_result(event, img_bytes, 'ow赛事'):
+            async for r in plugin._send_image_result(event, img_bytes, 'ow 赛事'):
                 yield r
         else:
             err_msg = error_data.get('message') if error_data else '赛事信息获取失败。请检查后台是否正确配置了 `OW_ESPORTS_API_KEY`。'
             yield plugin._plain_error_result(event, f'❌ {err_msg}')
     finally:
-        await plugin._finalize_business_status_prompt(prompt_token, success, cmd_name='ow赛事', error_code=err_code)
+        await plugin._finalize_business_status_prompt(prompt_token, success, cmd_name='ow 赛事', error_code=err_code)
 
 
 async def ow_activities(plugin, event: AstrMessageEvent):
@@ -64,13 +64,13 @@ async def ow_activities(plugin, event: AstrMessageEvent):
             img_bytes, error_data, err_code = await plugin._fetch_image('/patch-notes/image', {'patch_kind': 'latest'})
         if img_bytes:
             success = True
-            async for r in plugin._send_image_result(event, img_bytes, 'ow活动'):
+            async for r in plugin._send_image_result(event, img_bytes, 'ow 活动'):
                 yield r
         else:
             err_msg = error_data.get('message') if error_data else '暂无正在进行的版本活动公告。'
             yield plugin._plain_error_result(event, f'❌ {err_msg}')
     finally:
-        await plugin._finalize_business_status_prompt(prompt_token, success, cmd_name='ow活动', error_code=err_code)
+        await plugin._finalize_business_status_prompt(prompt_token, success, cmd_name='ow 活动', error_code=err_code)
 
 
 async def ban_pick_stats(plugin, event: AstrMessageEvent, arg1: str = '', arg2: str = ''):
@@ -152,7 +152,7 @@ async def ow_patch_notes(plugin, event: AstrMessageEvent, kind: str = 'latest'):
         if _gate:
             yield _gate
             return
-        yield plugin._plain_error_result(event, '❌ 参数错误。支持的日志类型：latest, small, big\n例如：ow更新 small')
+        yield plugin._plain_error_result(event, '❌ 参数错误。支持的日志类型：latest, small, big\n例如：ow 更新 small')
         return
     status_text, prompt_token, _maintenance_stop = await plugin._prepare_business_status_prompt(event, f'📰 正在拉取外服 {kind} 更新日志卡片，可用参数 类型')
     if status_text:
@@ -165,13 +165,13 @@ async def ow_patch_notes(plugin, event: AstrMessageEvent, kind: str = 'latest'):
         img_bytes, error_data, err_code = await plugin._fetch_image('/patch-notes/image', {'patch_kind': kind})
         if img_bytes:
             success = True
-            async for r in plugin._send_image_result(event, img_bytes, 'ow更新'):
+            async for r in plugin._send_image_result(event, img_bytes, 'ow 更新'):
                 yield r
         else:
             err_msg = error_data.get('message') if error_data else '获取更新日志失败。'
             yield plugin._plain_error_result(event, f'❌ {err_msg}')
     finally:
-        await plugin._finalize_business_status_prompt(prompt_token, success, cmd_name='ow更新', error_code=err_code)
+        await plugin._finalize_business_status_prompt(prompt_token, success, cmd_name='ow 更新', error_code=err_code)
 
 
 async def ow_rank_leaderboard(plugin, event: AstrMessageEvent, province: str, role: str):
@@ -214,7 +214,7 @@ async def ow_hero_leaderboard(plugin, event: AstrMessageEvent, province: str, he
         if _gate:
             yield _gate
             return
-        yield plugin._plain_error_result(event, '❌ 请输入省份和英雄名称，例如：绝活榜 北京 猎空\n可选附加 开放（开放队列模式），如 /绝活榜 北京 猎空 开放')
+        yield plugin._plain_error_result(event, '❌ 请输入省份和英雄名称，例如：ow 绝活榜 北京 猎空\n可选附加 开放（开放队列模式），如 ow 绝活榜 北京 猎空 开放')
         return
     mode = kw.get('lb_mode', 'preset')
     status_text, prompt_token, _maintenance_stop = await plugin._prepare_business_status_prompt(event, f"🎖️ 正在获取 {province} 地区 【{hero}】（{('开放队列' if mode == 'open' else '预设')}）的大神英雄专精绝活榜...")

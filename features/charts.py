@@ -189,11 +189,11 @@ async def ow_hero_pick(plugin, event: AstrMessageEvent, arg1: str = '', arg2: st
         if _gate:
             yield _gate
             return
-        yield plugin._plain_error_result(event, '❌ 请输入英雄名称，如：ow英雄 闪光\n可选附加：快速/竞技 模式、段位，如 /ow英雄 安娜 快速 大师')
+        yield plugin._plain_error_result(event, '❌ 请输入英雄名称，如：ow 英雄 闪光\n可选附加：快速/竞技 模式、段位，如 /ow 英雄 安娜 快速 大师')
         return
     mode_label = '快速' if kw.get('game_mode') == 'quick' else '竞技'
     mmr_label = kw.get('mmr', 'all')
-    status_text, prompt_token, _maintenance_stop = await plugin._prepare_business_status_prompt(event, f'🔥 正在读取 {hero_name} 的 {mode_label}（{mmr_label}）<qqbot-cmd-input text="ow英雄 " show="ow英雄" reference="false" />Pick 率走势图，可用参数：英雄名 模式 段位')
+    status_text, prompt_token, _maintenance_stop = await plugin._prepare_business_status_prompt(event, f'🔥 正在读取 {hero_name} 的 {mode_label}（{mmr_label}）<qqbot-cmd-input text="ow 英雄 " show="ow 英雄" reference="false" />Pick 率走势图，可用参数：英雄名 模式 段位')
     if status_text:
         yield event.plain_result(status_text)
     if _maintenance_stop:
@@ -205,13 +205,13 @@ async def ow_hero_pick(plugin, event: AstrMessageEvent, arg1: str = '', arg2: st
         img_bytes, error_data, err_code = await plugin._fetch_image('/ow-hero-pick-rate/image', payload)
         if img_bytes:
             success = True
-            async for r in plugin._send_image_result(event, img_bytes, 'ow英雄'):
+            async for r in plugin._send_image_result(event, img_bytes, 'ow 英雄'):
                 yield r
         else:
             err_msg = error_data.get('message') if error_data else f'暂时无法获取英雄 {hero_name} 的数据走势。'
             yield plugin._plain_error_result(event, f'❌ {err_msg}')
     finally:
-        await plugin._finalize_business_status_prompt(prompt_token, success, cmd_name='ow英雄', error_code=err_code)
+        await plugin._finalize_business_status_prompt(prompt_token, success, cmd_name='ow 英雄', error_code=err_code)
 
 
 async def get_rank_distribution(plugin, event: AstrMessageEvent, arg1: str = '', arg2: str = ''):

@@ -419,10 +419,10 @@ class DeployManager:
                 return DeployResult(True, "后端进程已在运行", [], 0.0)
 
             if not (self._backend_dir / "run.py").exists():
-                return DeployResult(False, "后端代码未部署，请先执行 /ow部署", [], 0.0)
+                return DeployResult(False, "后端代码未部署，请先执行 /ow 管理 部署", [], 0.0)
 
             if not venv_ops.exists(self._venv_dir):
-                return DeployResult(False, "虚拟环境未创建，请先执行 /ow部署", [], 0.0)
+                return DeployResult(False, "虚拟环境未创建，请先执行 /ow 管理 部署", [], 0.0)
 
             # 确保配置文件是最新的
             ok, msg = config_writer.write_config(self._backend_dir, self._config)
@@ -464,7 +464,7 @@ class DeployManager:
             logs: list[str] = []
 
             if not (self._backend_dir / ".git").exists():
-                return DeployResult(False, "后端代码未部署，无法更新，请先执行 /ow部署", logs, time.time() - start_time)
+                return DeployResult(False, "后端代码未部署，无法更新，请先执行 /ow 管理 部署", logs, time.time() - start_time)
 
             self._set_state(STATE_DEPLOYING)
             try:
@@ -547,7 +547,7 @@ class DeployManager:
         """auto 模式下，若配置了 auto_start_on_boot 则在插件加载时启动后端。
 
         仅执行一次，避免重复启动。若后端代码与 venv 已就绪则直接 start，
-        否则跳过（用户需手动执行 /ow部署 完成首次部署）。
+        否则跳过（用户需手动执行 /ow 管理 部署 完成首次部署）。
         """
         if self._auto_started:
             return
@@ -572,9 +572,9 @@ class DeployManager:
             if result.success:
                 logger.info(f"[OverstatsDeploy] 自动启动成功: {result.message}")
             else:
-                logger.warning(f"[OverstatsDeploy] 自动启动失败: {result.message}（可手动执行 /ow部署）")
+                logger.warning(f"[OverstatsDeploy] 自动启动失败: {result.message}（可手动执行 /ow 管理 部署）")
         except Exception as e:
-            logger.warning(f"[OverstatsDeploy] 自动启动异常: {e}（可手动执行 /ow部署）")
+            logger.warning(f"[OverstatsDeploy] 自动启动异常: {e}（可手动执行 /ow 管理 部署）")
 
     async def cleanup(self):
         """插件卸载/停用时调用，停止后端进程。"""

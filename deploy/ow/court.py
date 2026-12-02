@@ -27,8 +27,8 @@ _COURT_IMAGE_ENDPOINT = "/dashen-court/image"
 _COURT_COOLDOWN_KV_PREFIX = "ow_court_cooldown"
 _COURT_LAST_TARGET_KV_PREFIX = "ow_court_last_target"
 
-_COURT_BTN = '<qqbot-cmd-input text="ow开庭 " show="ow开庭" reference="false" />'
-_COURT_RESULT_BTN = '<qqbot-cmd-input text="ow开庭结果" show="ow开庭结果" reference="false" />'
+_COURT_BTN = '<qqbot-cmd-input text="ow 开庭 " show="ow 开庭" reference="false" />'
+_COURT_RESULT_BTN = '<qqbot-cmd-input text="ow 开庭结果" show="ow 开庭结果" reference="false" />'
 
 # 与是区吗共用 _ow_executing，超时时间保持一致
 _OW_EXECUTING_TIMEOUT = 400  # 锁自动释放时间（秒）
@@ -115,7 +115,7 @@ class CourtManager:
 
     @staticmethod
     def _parse_args(arg1: str, arg2: str) -> tuple:
-        """解析 ow开庭 [玩家] [序号]，返回 (bnet_id: str|None, index: int|None, error: str|None)。
+        """解析 ow 开庭 [玩家] [序号]，返回 (bnet_id: str|None, index: int|None, error: str|None)。
 
         index 返回 0-based（后端口径）；前端 1-based。
         """
@@ -132,8 +132,8 @@ class CourtManager:
                 bnet_id = a
 
         if index is None:
-            error = ("用法：ow开庭 <battle_tag 或 序号> [序号]\n"
-                     "示例：ow开庭 1  或  ow开庭 Player#12345 1\n序号 1 表示最近一局。")
+            error = ("用法：ow 开庭 <battle_tag 或 序号> [序号]\n"
+                     "示例：ow 开庭 1  或  ow 开庭 Player#12345 1\n序号 1 表示最近一局。")
             return bnet_id, index, error
 
         if index < 1:
@@ -201,8 +201,8 @@ class CourtManager:
             target_id = await self._plugin._get_bnet_id(event, bnet_id)
             if not target_id:
                 yield event.plain_result(
-                    "❌ 请提供 BattleTag 或先使用 /绑定 绑定。\n"
-                    "用法：ow开庭 <序号>  或  ow开庭 <battle_tag> <序号>"
+                    "❌ 请提供 BattleTag 或先使用 ow 绑定 绑定。\n"
+                    "用法：ow 开庭 <序号>  或  ow 开庭 <battle_tag> <序号>"
                 )
                 return
             await self._set_last_target(event, target_id)
@@ -231,11 +231,11 @@ class CourtManager:
                     yield event.plain_result(self._plugin._id_resolve_err("开庭失败"))
                 else:
                     yield event.plain_result(f"❌ {target_id} 第 {index + 1} 局开庭失败：{msg or '后端未返回图片'}。")
-                self._record_cmd('ow开庭', False, error_code=_err_code)
+                self._record_cmd('ow 开庭', False, error_code=_err_code)
                 return
             async for r in self._plugin._send_image_result(event, img_bytes, "开庭", ""):
                 yield r
-            self._record_cmd('ow开庭', True)
+            self._record_cmd('ow 开庭', True)
 
             await self._set_cooldown(event)
             logger.info(f"[开庭] done total={time.time() - t_start:.1f}s")
@@ -264,8 +264,8 @@ class CourtManager:
                 yield event.plain_result(self._plugin._id_resolve_err("获取开庭结果失败"))
             else:
                 yield event.plain_result(f"❌ 暂无 {target_id} 的最近判决书：{msg or '数据库记录缺失'}。")
-            self._record_cmd('ow开庭结果', False, error_code=_err_code)
+            self._record_cmd('ow 开庭结果', False, error_code=_err_code)
             return
         async for r in self._plugin._send_image_result(event, img_bytes, "开庭", ""):
             yield r
-        self._record_cmd('ow开庭结果', True)
+        self._record_cmd('ow 开庭结果', True)

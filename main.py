@@ -402,7 +402,7 @@ class OverstatsPlugin(Star):
         self._bot_nickname_cache: str | None = None
         self._full_adapt_map: dict | None = None
         self._full_cmd_map: dict | None = None
-        self._admin_cmd_set: set[str] = {'多图测试', '多图测试2', '单图测试', 'ow开庭', '开庭', 'ow是区吗', '是区吗', 'ow是区吗结果', '是区吗结果', 'ow开庭结果', '开庭结果', 'owAI检测', 'AI检测', '维护', 'ow违禁封禁', 'ow违禁解封', 'ow连接测试', 'ow部署', 'ow部署状态', 'ow更新后端', 'ow停止后端', 'ow重启后端', 'ow部署日志', 'ow后端日志', 'ow卸载后端', 'ow卸载后端执行确认', 'ow卸载后端执行仅代码', 'ow卸载后端执行仅venv', 'ow卸载后端执行强制', '群设置', '全量适配开', '全量适配开完全匹配', '全量适配关', '管理'}
+
         # 图片缓存索引（本地保留 24 小时，供群聊回复超时后 @机器人 取回）
         self._image_cache_index_path = self.plugin_data_dir / self._IMAGE_CACHE_INDEX_FILE
         # 图片缓存服务（service 层）：内存权威 + 合并落盘，省去每条指令的全量 JSON 读写
@@ -726,7 +726,7 @@ class OverstatsPlugin(Star):
         return cfg
 
     def _set_full_adapt(self, group_id: str, enabled: bool, nickname: str | None=None, mode: str | None=None):
-        """设置指定群的全量适配开关（可选更新昵称/模式）并持久化到 JSON"""
+        """设置指定群的ow 群 适配开关（可选更新昵称/模式）并持久化到 JSON"""
         cfg = self._load_full_adapt_config()
         gid = str(group_id)
         cur = cfg.get(gid, {'enabled': False, 'nickname': '', 'mode': 'nickname'})
@@ -1018,7 +1018,7 @@ class OverstatsPlugin(Star):
         """业务指令并发控制包装器：在 main.py handler 层统一获取/释放全局槽位。
 
         - 仅"需要访问后端且触发 LLM 生成"的业务指令使用本包装；绑定/帮助/管理/测试类指令、
-          结果读取类（ow是区吗结果/ow开庭结果，use_db=True 快速读取，不触发 LLM 扇出）以及
+          结果读取类（ow 是区吗结果/ow 开庭结果，use_db=True 快速读取，不触发 LLM 扇出）以及
           「获取图片」（读本地缓存）均不经过并发控制。
         - 轻/重指令全局槽位相互独立（heavy=False / True）：
           轻指令池默认 0 = 不限制，即无限直连后端、由后端自行调度并发；
@@ -2412,12 +2412,44 @@ class OverstatsPlugin(Star):
 
             仅收录业务查询指令；管理/部署类指令需真实@机器人触发（避免权限绕过）。
             表与 @filter.command 声明保持同步，新增业务指令时在此追加一行即可。
-            注意：「ow是区吗」/「ow开庭」等高成本 AI 指令不得加入此表，
+            注意：「ow 是区吗」/「ow 开庭」等高成本 AI 指令不得加入此表，
             必须通过 @机器人显式触发。
             """
         if self._full_adapt_map is not None:
             return self._full_adapt_map
-        table = [(['owhelp', 'ow菜单', 'ow帮助', 'OW帮助', 'help'], self.ow_help), (['所有指令', '别称'], self.show_aliases), (['快速指南', '快捷指令'], self.quick_guide_command), (['大神绑定', '绑定'], self.dashen_bind), (['今日总结', '今日', '今日数据'], self.dashen_today), (['昨日总结', '昨日', '昨日数据', '昨天数据'], self.dashen_yesterday), (['周度总结', '本周总结', '本周数据', '本周'], self.dashen_week), (['大神数据', '详情卡片', '战绩查询', '数据'], self.dashen_profile), (['大神对局', '最近对局', '战绩', '对局'], self.dashen_match), (['单局详细', '单局详情', '单局'], self.dashen_match_detail), (['历史段位', '历届段位'], self.dashen_rank_history), (['同玩查询', '开黑胜率'], self.dashen_sameplay), (['快速强度', '快速强度指数'], self.quick_strength), (['竞技强度', '竞技强度指数'], self.competitive_strength), (['快速英雄云图', '快速云图'], self.quick_hero_treemap), (['竞技英雄云图', '竞技云图'], self.competitive_hero_treemap), (['威能'], self.ow_hero_perk), (['ow英雄'], self.ow_hero_pick), (['商店', 'ow商店'], self.ow_shop), (['ow赛事', '赛事'], self.ow_esports), (['获取段位分布'], self.get_rank_distribution), (['ow活动', '活动'], self.ow_activities), (['banpick', '全英雄排行'], self.ban_pick_stats), (['mappick'], self.map_pick_stats), (['皮肤搜索'], self.skin_search), (['ow更新', '版本更新'], self.ow_patch_notes), (['省榜', '排行'], self.ow_rank_leaderboard), (['绝活榜', '英雄省榜'], self.ow_hero_leaderboard), (['ow百科', '英雄百科', 'ow英雄百科', '百科'], self.ow_hero_wiki), (['英雄对比', 'ow英雄对比'], self.ow_hero_compare), (['ow猜猜', '猜猜', 'ow猜'], self.ow_guess)]
+        table = [
+            (['ow 菜单'], self.ow_help),
+            (['ow 全部'], self.show_all_commands),
+            (['ow 速查'], self.quick_guide_command),
+            (['ow 绑定'], self.dashen_bind),
+            (['ow 今日'], self.dashen_today),
+            (['ow 昨日'], self.dashen_yesterday),
+            (['ow 本周'], self.dashen_week),
+            (['ow 数据'], self.dashen_profile),
+            (['ow 对局'], self.dashen_match),
+            (['ow 单局'], self.dashen_match_detail),
+            (['ow 段位'], self.dashen_rank_history),
+            (['ow 同玩'], self.dashen_sameplay),
+            (['ow 快速强度'], self.quick_strength),
+            (['ow 竞技强度'], self.competitive_strength),
+            (['ow 快速云图'], self.quick_hero_treemap),
+            (['ow 竞技云图'], self.competitive_hero_treemap),
+            (['ow 威能'], self.ow_hero_perk),
+            (['ow 英雄'], self.ow_hero_pick),
+            (['ow 商店'], self.ow_shop),
+            (['ow 赛事'], self.ow_esports),
+            (['ow 分布'], self.get_rank_distribution),
+            (['ow 活动'], self.ow_activities),
+            (['ow banpick'], self.ban_pick_stats),
+            (['ow mappick'], self.map_pick_stats),
+            (['ow 皮肤'], self.skin_search),
+            (['ow 更新'], self.ow_patch_notes),
+            (['ow 省榜'], self.ow_rank_leaderboard),
+            (['ow 绝活榜'], self.ow_hero_leaderboard),
+            (['ow 百科'], self.ow_hero_wiki),
+            (['ow 对比'], self.ow_hero_compare),
+            (['ow 猜猜'], self.ow_guess),
+        ]
         m = {}
         for names, method in table:
             for n in names:
@@ -2428,10 +2460,11 @@ class OverstatsPlugin(Star):
     # 需要管理员权限的指令：无空格自动派发会绕过 @filter.permission_type 权限过滤，
     # 故仅收录进完整映射用于「防止误绑定」判断，不参与无空格自动派发。
     _ADMIN_CMD_NAMES = {
-        '维护', 'ow违禁封禁', 'ow违禁解封', 'ow连接测试', 'ow部署', 'ow部署状态',
-        'ow更新后端', 'ow停止后端', 'ow重启后端', 'ow部署日志', 'ow后端日志',
-        'ow卸载后端', 'ow卸载后端执行确认', 'ow卸载后端执行仅代码',
-        'ow卸载后端执行仅venv', 'ow卸载后端执行强制',
+        'ow 管理 维护', 'ow 管理 封禁', 'ow 管理 解封', 'ow 管理 连通', 'ow 管理 状态',
+        'ow 管理 部署', 'ow 管理 更新后端', 'ow 管理 停止后端', 'ow 管理 重启后端',
+        'ow 管理 部署日志', 'ow 管理 后端日志', 'ow 管理 卸载', 'ow 管理 卸载确认',
+        'ow 管理 卸载仅代码', 'ow 管理 卸载仅venv', 'ow 管理 卸载强制',
+        'ow 管理 测试多图', 'ow 管理 测试多图2', 'ow 管理 测试单图',
     }
 
     def _ensure_full_cmd_map(self) -> dict:
@@ -2444,41 +2477,56 @@ class OverstatsPlugin(Star):
             return self._full_cmd_map
         m = dict(self._ensure_full_adapt_map())
         extra = [
-            (['多图测试'], self.multi_image_test),
-            (['单图测试'], self.single_image_test),
-            (['ow开庭', '开庭'], self.ow_court),
-            (['ow是区吗', '是区吗'], self.ow_shiqu),
-            (['ow是区吗结果', '是区吗结果'], self.ow_shiqu_result),
-            (['ow开庭结果', '开庭结果'], self.ow_court_result),
-            (['owAI检测', 'AI检测'], self.ow_ai_test),
-            (['群设置'], self.group_config_cmd),
-            (['全量适配开'], self.full_adapt_enable),
-            (['全量适配开完全匹配'], self.full_adapt_enable_direct),
-            (['全量适配关'], self.full_adapt_disable),
-            (['管理'], self.admin_menu),
+            (['ow 管理 菜单'], self.admin_menu),
+            (['ow 管理 测试多图'], self.multi_image_test),
+            (['ow 管理 测试多图2'], self.multi_image_test_by_url),
+            (['ow 管理 测试单图'], self.single_image_test),
+            (['ow 开庭'], self.ow_court),
+            (['ow 是区吗'], self.ow_shiqu),
+            (['ow 是区吗结果'], self.ow_shiqu_result),
+            (['ow 开庭结果'], self.ow_court_result),
+            (['ow 检测'], self.ow_ai_test),
+            (['ow 群 配置'], self.group_config_cmd),
+            (['ow 群 适配开'], self.full_adapt_enable),
+            (['ow 群 适配精确'], self.full_adapt_enable_direct),
+            (['ow 群 适配关'], self.full_adapt_disable),
             # 以下为 ADMIN 权限指令：仅收录用于防止误绑定，不自动派发
-            (['维护'], self.maintenance_cmd),
-            (['ow违禁封禁'], self.violation_ban_cmd),
-            (['ow违禁解封'], self.violation_unban_cmd),
-            (['ow连接测试'], self.connection_test_cmd),
-            (['ow部署'], self.ow_deploy_cmd),
-            (['ow部署状态'], self.ow_deploy_status_cmd),
-            (['ow更新后端'], self.ow_update_backend_cmd),
-            (['ow停止后端'], self.ow_stop_backend_cmd),
-            (['ow重启后端'], self.ow_restart_backend_cmd),
-            (['ow部署日志'], self.ow_deploy_logs_cmd),
-            (['ow后端日志'], self.ow_backend_logs_cmd),
-            (['ow卸载后端'], self.ow_uninstall_backend_cmd),
-            (['ow卸载后端执行确认'], self.ow_uninstall_backend_confirm),
-            (['ow卸载后端执行仅代码'], self.ow_uninstall_backend_code_only),
-            (['ow卸载后端执行仅venv'], self.ow_uninstall_backend_venv_only),
-            (['ow卸载后端执行强制'], self.ow_uninstall_backend_force),
+            (['ow 管理 维护'], self.maintenance_cmd),
+            (['ow 管理 封禁'], self.violation_ban_cmd),
+            (['ow 管理 解封'], self.violation_unban_cmd),
+            (['ow 管理 连通'], self.connection_test_cmd),
+            (['ow 管理 状态'], self.ow_deploy_status_cmd),
+            (['ow 管理 部署'], self.ow_deploy_cmd),
+            (['ow 管理 更新后端'], self.ow_update_backend_cmd),
+            (['ow 管理 停止后端'], self.ow_stop_backend_cmd),
+            (['ow 管理 重启后端'], self.ow_restart_backend_cmd),
+            (['ow 管理 部署日志'], self.ow_deploy_logs_cmd),
+            (['ow 管理 后端日志'], self.ow_backend_logs_cmd),
+            (['ow 管理 卸载'], self.ow_uninstall_backend_cmd),
+            (['ow 管理 卸载确认'], self.ow_uninstall_backend_confirm),
+            (['ow 管理 卸载仅代码'], self.ow_uninstall_backend_code_only),
+            (['ow 管理 卸载仅venv'], self.ow_uninstall_backend_venv_only),
+            (['ow 管理 卸载强制'], self.ow_uninstall_backend_force),
         ]
         for names, method in extra:
             for n in names:
                 m[n] = method
         self._full_cmd_map = m
         return m
+
+    def _match_known_command(self, text: str) -> str | None:
+        """返回 text 命中的已注册指令全名（最长匹配优先），未命中返回 None。
+
+        指令统一在 /ow 下，形如「ow 今日」「ow 管理 部署」，因此不能再按首个空格分词判断，
+        必须整串前缀匹配，否则 'ow' 永远命不中任何具体指令。
+        """
+        t = re.sub(r'\s+', ' ', (text or '').strip().lstrip('/'))
+        if not t:
+            return None
+        for cmd in sorted(self._ensure_full_cmd_map().keys(), key=len, reverse=True):
+            if t == cmd or t.startswith(cmd + ' '):
+                return cmd
+        return None
 
     def _starts_with_known_command(self, text: str) -> bool:
         """判断文本(已去除前导斜杠)是否以某个已注册指令名开头，用于避免把指令误判为战网ID绑定。"""
@@ -2516,8 +2564,8 @@ class OverstatsPlugin(Star):
         cmd_map = self._ensure_full_cmd_map()
         # 关键：文本本身就是某个已注册指令名/别称时（如「今日总结」），禁止走无空格派发。
         # 否则会被更短的别称抢占（「今日」+ 后缀「总结」），把指令名后半截当作战网ID参数，
-        # 导致已绑定用户也被提示"请输入战网ID"——「今日总结/昨日总结/本周总结/单局详细/
-        # ow是区吗结果」等"长指令名以短别称为前缀"的指令会全部失效。
+        # 导致已绑定用户也被提示"请输入战网ID"——「ow 今日/ow 昨日/ow 本周/ow 单局/
+        # ow 是区吗结果」等"长指令名以短别称为前缀"的指令会全部失效。
         # 此处返回 False，交由原生 @filter.command 或分词派发处理（参数为空 → 正常回落绑定账号）。
         if t in cmd_map:
             return False, []
@@ -2560,14 +2608,15 @@ class OverstatsPlugin(Star):
             header = f"❌ `{cmd_display}` 暂时未匹配到指令\n\n"
         text = header + """📌 Overstats 快速指南
 
-🔗 ➤ <qqbot-cmd-input text="绑定 " show="绑定" reference="false" />示例：绑定 Player#12345
-📊 ➤ <qqbot-cmd-input text="今日总结 " show="今日总结" reference="false" /> ➤ <qqbot-cmd-input text="本周总结 " show="本周总结" reference="false" />
-📈 ➤ <qqbot-cmd-input text="大神数据 " show="大神数据" reference="false" /> ➤ <qqbot-cmd-input text="大神对局 " show="对局" reference="false" />
-💪 ➤ <qqbot-cmd-input text="快速强度 " show="快速强度" reference="false" /> ➤ <qqbot-cmd-input text="竞技强度 " show="竞技强度" reference="false" />
-☁️ ➤ <qqbot-cmd-input text="快速英雄云图 " show="快速云图" reference="false" /> ➤ <qqbot-cmd-input text="竞技英雄云图 " show="竞技云图" reference="false" />
-📋 全部功能 <qqbot-cmd-input text="owhelp " show="owhelp" reference="false" />
+🔗 ➤ <qqbot-cmd-input text="ow 绑定 " show="绑定" reference="false" />示例：ow 绑定 Player#12345
+📊 ➤ <qqbot-cmd-input text="ow 今日 " show="今日" reference="false" /> ➤ <qqbot-cmd-input text="ow 昨日 " show="昨日" reference="false" /> ➤ <qqbot-cmd-input text="ow 本周 " show="本周" reference="false" />
+📈 ➤ <qqbot-cmd-input text="ow 数据 " show="数据" reference="false" /> ➤ <qqbot-cmd-input text="ow 对局 " show="对局" reference="false" /> ➤ <qqbot-cmd-input text="ow 单局 " show="单局" reference="false" />
+💪 ➤ <qqbot-cmd-input text="ow 快速强度 " show="快速强度" reference="false" /> ➤ <qqbot-cmd-input text="ow 竞技强度 " show="竞技强度" reference="false" />
+☁️ ➤ <qqbot-cmd-input text="ow 快速云图 " show="快速云图" reference="false" /> ➤ <qqbot-cmd-input text="ow 竞技云图 " show="竞技云图" reference="false" />
+📋 全部功能 <qqbot-cmd-input text="ow 菜单 " show="ow 菜单" reference="false" />
 💡 必须<qqbot-cmd-input text=" " show="@机器人" reference="false"/>，不能复制纯文本识别不到
-💡 大部分指令都可以带 战网id 参数，查询对应的数据，无需重新绑定"""
+💡 大部分指令都可以带 战网id 参数，查询对应的数据，无需重新绑定
+"""
         return self._format_markdown_by_platform(event, text)
 
 
@@ -2720,11 +2769,27 @@ class OverstatsPlugin(Star):
 
     # ===================== 事件监听器（必须保留在 main.py） =====================
 
-    @filter.command('大神绑定', alias={'绑定'})
-    async def dashen_bind(self, event: AstrMessageEvent, bnet_id: str = ''):
-        """绑定战网账号，格式：/绑定 Player#12345。
+    # ---------------- 指令集：全部指令统一挂在 /ow 下，避免与其它插件的裸指令冲突 ----------------
+    @filter.command_group("ow")
+    def ow_root(self):
+        """守望先锋国服数据查询（/ow 菜单 查看全部指令）"""
+        pass
 
-        bnet_id 必须带默认值：否则用户发送「/绑定」不带参数时，
+    @ow_root.group("管理")
+    def ow_admin(self):
+        """管理员指令：部署、后端运维、维护模式、封禁（部分需 Bot 管理员）"""
+        pass
+
+    @ow_root.group("群")
+    def ow_group(self):
+        """群内配置：提示开关与全量消息适配（需群主/群管理员）"""
+        pass
+
+    @ow_root.command('绑定')
+    async def dashen_bind(self, event: AstrMessageEvent, bnet_id: str = ''):
+        """绑定战网账号，格式：ow 绑定 Player#12345。
+
+        bnet_id 必须带默认值：否则用户发送「ow 绑定」不带参数时，
         AstrBot 核心会直接回复技术化的「必要参数缺失。该指令完整参数: bnet_id(str)」，
         插件自身的友好提示（features/binding.dashen_bind）反而没有机会执行。
         """
@@ -2773,14 +2838,14 @@ class OverstatsPlugin(Star):
                     yield result
                 event.stop_event()
                 return
-        # 无空格指令派发：指令名与参数未用空格分隔时也能正确识别（如 /ow是区吗OXO#52252）
+        # 无空格指令派发：指令名与参数未用空格分隔时也能正确识别（如 /ow 是区吗OXO#52252）
         dispatched, results = await self._try_dispatch_no_space(event, msg)
         if dispatched:
             for r in results:
                 yield r
             return
         if not msg.startswith('/'):
-            # 带斜杠的命令形式（/绑定）由框架原生 command 派发处理；此处仅兜底无斜杠的“直接粘贴战网ID”等场景，避免重复响应
+            # 带斜杠的命令形式（ow 绑定）由框架原生 command 派发处理；此处仅兜底无斜杠的“直接粘贴战网ID”等场景，避免重复响应
             # 关键：若整条消息以某个已注册指令名开头，绝不当作战网ID绑定，避免误绑定
             if not self._starts_with_known_command(msg):
                 bind_match = re.match('^(?:/?(?:大神)?绑定\\s+)?(?:/?(?:大神)?绑定)?\\s*([^#＃\\s]+[#＃]\\d+)$', msg)
@@ -2792,8 +2857,7 @@ class OverstatsPlugin(Star):
                     return
         if hasattr(event, 'is_at_or_wake_command') and event.is_at_or_wake_command and self.config.get('unmatched_cmd_guide_enabled', False):
             if not is_group or self._is_real_at_bot(event):
-                cmd_first_token = msg.split()[0].lstrip('/')
-                if cmd_first_token not in self._admin_cmd_set and cmd_first_token not in self._ensure_full_adapt_map():
+                if self._match_known_command(msg) is None:
                     # 猜猜答题窗口内：该用户的自由文本是答案，不是未识别指令，静默放行
                     if features_guess.is_answering(event):
                         return
@@ -2821,9 +2885,10 @@ class OverstatsPlugin(Star):
         msg = event.message_str.strip() if event.message_str else ''
         if not msg:
             return
-        cmd_first_token = msg.split()[0].lstrip('/')
-        if cmd_first_token in self._admin_cmd_set or cmd_first_token in self._ensure_full_adapt_map():
+        known_cmd = self._match_known_command(msg)
+        if known_cmd is not None:
             return
+        cmd_first_token = msg.split()[0].lstrip('/')
         if cmd_first_token.isdigit() and 0 < int(cmd_first_token) <= 20:
             return
         if features_guess.is_answering(event):
@@ -2836,7 +2901,7 @@ class OverstatsPlugin(Star):
     async def full_adaptation_interceptor(self, event: AstrMessageEvent):
         """全量消息适配拦截器：群聊中直接发送 table 指令或"@机器人昵称 指令"格式触发对应命令。
 
-            默认关闭，需群管理员通过 /全量适配开（@昵称模式）或 /全量适配开完全匹配（直接匹配模式）开启。
+            默认关闭，需群管理员通过 /ow 群 适配开（@昵称模式）或 /ow 群 适配精确（直接匹配模式）开启。
             按群独立配置，持久化到 JSON。
             支持两种模式：
             - 直接匹配模式：消息与 table 中收录的指令名完全匹配即触发，无需 @机器人昵称
@@ -2888,14 +2953,14 @@ class OverstatsPlugin(Star):
                 yield r
             event.stop_event()
             return
-        # 无空格指令派发：指令名与参数未用空格分隔时也能正确识别（如 /ow是区吗OXO#52252）
+        # 无空格指令派发：指令名与参数未用空格分隔时也能正确识别（如 /ow 是区吗OXO#52252）
         dispatched, results = await self._try_dispatch_no_space(event, cmd_text)
         if dispatched:
             for r in results:
                 yield r
             return
         if not cmd_text.startswith('/'):
-            # 带斜杠的命令形式（/绑定）由框架原生 command 派发处理；此处仅兜底无斜杠场景，避免重复响应
+            # 带斜杠的命令形式（ow 绑定）由框架原生 command 派发处理；此处仅兜底无斜杠场景，避免重复响应
             # 关键：若整条消息以某个已注册指令名开头，绝不当作战网ID绑定，避免误绑定
             if not self._starts_with_known_command(cmd_text):
                 bind_m = re.match('^(?:/?(?:大神)?绑定\\s+)?(?:/?(?:大神)?绑定)?\\s*([^#＃\\s]+[#＃]\\d+)$', cmd_text)
@@ -2904,10 +2969,17 @@ class OverstatsPlugin(Star):
                         yield r
                     event.stop_event()
                     return
-        tokens = cmd_text.split()
-        cmd = tokens[0].lstrip('/')
-        rest = tokens[1:]
-        method = self._ensure_full_adapt_map().get(cmd)
+        # 指令已统一为「ow <子指令>」两段（管理类三段），不能再按首个空格分词取指令名：
+        # 这里按最长前缀匹配出完整指令名，剩余部分才是参数。
+        adapt_map = self._ensure_full_adapt_map()
+        match_text = cmd_text[1:].lstrip() if cmd_text.startswith('/') else cmd_text
+        cmd = ''
+        for candidate in sorted(adapt_map, key=len, reverse=True):
+            if match_text == candidate or match_text.startswith(candidate + ' '):
+                cmd = candidate
+                break
+        rest = match_text[len(cmd):].split() if cmd else []
+        method = adapt_map.get(cmd)
         if not method:
             if not direct_mode and self.config.get('unmatched_cmd_guide_enabled', False):
                 yield event.plain_result(self._get_quick_guide(event, unmatched_cmd=cmd_text))
@@ -2934,59 +3006,34 @@ class OverstatsPlugin(Star):
 
     # ===================== 纯文本 / 轻量指令（保留在 main.py） =====================
 
-    @filter.command('快速指南', alias={'快捷指令'})
+    @ow_root.command('速查')
     async def quick_guide_command(self, event: AstrMessageEvent):
         """独立快速指南指令"""
         quick_guide = self._get_quick_guide(event)
         yield event.plain_result(quick_guide)
 
-    @filter.command('所有指令', alias={'别称'})
-    async def show_aliases(self, event: AstrMessageEvent):
-        """展示所有插件指令及其别称"""
-        text = """📋 **【Overstats 指令及别称大全】**
+    @ow_root.command('全部')
+    async def show_all_commands(self, event: AstrMessageEvent):
+        """展示完整指令清单（/ow 指令集）"""
+        text = """📋 **【Overstats 完整指令清单】**（统一以 ow 开头，不带别称，避免与其它插件撞车）
 
-🔹 **基础与绑定类：**
-• <qqbot-cmd-input text="owhelp " show="owhelp" reference="false" /> (别称：<qqbot-cmd-input text="ow菜单 " show="ow菜单" reference="false" />, <qqbot-cmd-input text="ow帮助 " show="ow帮助" reference="false" />, <qqbot-cmd-input text="OW帮助 " show="OW帮助" reference="false" />, <qqbot-cmd-input text="help " show="help" reference="false" />)
-• <qqbot-cmd-input text="所有指令 " show="所有指令" reference="false" /> (别称：<qqbot-cmd-input text="别称 " show="别称" reference="false" />)
-• <qqbot-cmd-input text="大神绑定 " show="大神绑定" reference="false" /> (别称：<qqbot-cmd-input text="绑定 " show="绑定" reference="false" />)
-
-🔹 **数据查询类：**
-• <qqbot-cmd-input text="大神数据 " show="大神数据" reference="false" /> (别称：<qqbot-cmd-input text="详情卡片 " show="详情卡片" reference="false" />, <qqbot-cmd-input text="战绩查询 " show="战绩查询" reference="false" />, <qqbot-cmd-input text="数据 " show="数据" reference="false" />)
-• <qqbot-cmd-input text="大神对局 " show="大神对局" reference="false" /> (别称：<qqbot-cmd-input text="最近对局 " show="最近对局" reference="false" />, <qqbot-cmd-input text="战绩 " show="战绩" reference="false" />, <qqbot-cmd-input text="对局 " show="对局" reference="false" />)
-• <qqbot-cmd-input text="单局详细 " show="单局详细" reference="false" /> (别称：<qqbot-cmd-input text="单局详情 " show="单局详情" reference="false" />, <qqbot-cmd-input text="单局 " show="单局" reference="false" />)
-• <qqbot-cmd-input text="同玩查询 " show="同玩查询" reference="false" /> (别称：<qqbot-cmd-input text="开黑胜率 " show="开黑胜率" reference="false" />)
-
-🔹 **总结类：**
-• <qqbot-cmd-input text="今日总结 " show="今日总结" reference="false" /> (别称：<qqbot-cmd-input text="今日 " show="今日" reference="false" />, <qqbot-cmd-input text="今日数据 " show="今日数据" reference="false" />)
-• <qqbot-cmd-input text="昨日总结 " show="昨日总结" reference="false" /> (别称：<qqbot-cmd-input text="昨日 " show="昨日" reference="false" />, <qqbot-cmd-input text="昨日数据 " show="昨日数据" reference="false" />, <qqbot-cmd-input text="昨天数据 " show="昨天数据" reference="false" />)
-• <qqbot-cmd-input text="周度总结 " show="周度总结" reference="false" /> (别称：<qqbot-cmd-input text="本周总结 " show="本周总结" reference="false" />, <qqbot-cmd-input text="本周数据 " show="本周数据" reference="false" />, <qqbot-cmd-input text="本周 " show="本周" reference="false" />)
-
-🔹 **图表与排行类：**
-• <qqbot-cmd-input text="历史段位 " show="历史段位" reference="false" /> (别称：<qqbot-cmd-input text="历届段位 " show="历届段位" reference="false" />)
-• <qqbot-cmd-input text="快速强度 " show="快速强度" reference="false" /> (别称：<qqbot-cmd-input text="快速强度指数 " show="快速强度指数" reference="false" />)
-• <qqbot-cmd-input text="竞技强度 " show="竞技强度" reference="false" /> (别称：<qqbot-cmd-input text="竞技强度指数 " show="竞技强度指数" reference="false" />)
-• <qqbot-cmd-input text="快速英雄云图 " show="快速英雄云图" reference="false" /> (别称：<qqbot-cmd-input text="快速云图 " show="快速云图" reference="false" />)
-• <qqbot-cmd-input text="竞技英雄云图 " show="竞技英雄云图" reference="false" /> (别称：<qqbot-cmd-input text="竞技云图 " show="竞技云图" reference="false" />)
-• <qqbot-cmd-input text="省榜 " show="省榜" reference="false" /> (别称：<qqbot-cmd-input text="排行 " show="排行" reference="false" />)
-• <qqbot-cmd-input text="绝活榜 " show="绝活榜" reference="false" /> (别称：<qqbot-cmd-input text="英雄省榜 " show="英雄省榜" reference="false" />)
-• <qqbot-cmd-input text="banpick " show="banpick" reference="false" /> (别称：<qqbot-cmd-input text="全英雄排行 " show="全英雄排行" reference="false" />)
-
-🔹 **英雄资料与互动类：**
-• <qqbot-cmd-input text="ow百科 " show="ow百科" reference="false" /> (别称：<qqbot-cmd-input text="英雄百科 " show="英雄百科" reference="false" />, <qqbot-cmd-input text="ow英雄百科 " show="ow英雄百科" reference="false" />, <qqbot-cmd-input text="百科 " show="百科" reference="false" />)
-• <qqbot-cmd-input text="英雄对比 " show="英雄对比" reference="false" /> (别称：<qqbot-cmd-input text="ow英雄对比 " show="ow英雄对比" reference="false" />)
-• <qqbot-cmd-input text="ow猜猜 " show="ow猜猜" reference="false" /> (别称：<qqbot-cmd-input text="猜猜 " show="猜猜" reference="false" />, <qqbot-cmd-input text="ow猜 " show="ow猜" reference="false" />)
-
-🔹 **游戏资讯类：**
-• <qqbot-cmd-input text="威能 " show="威能" reference="false" />, <qqbot-cmd-input text="ow英雄 " show="ow英雄" reference="false" />, <qqbot-cmd-input text="获取段位分布 " show="获取段位分布" reference="false" />, <qqbot-cmd-input text="mappick " show="mappick" reference="false" />, <qqbot-cmd-input text="皮肤搜索 " show="皮肤搜索" reference="false" />
-• <qqbot-cmd-input text="商店 " show="商店" reference="false" /> (别称：<qqbot-cmd-input text="ow商店 " show="ow商店" reference="false" />)
-• <qqbot-cmd-input text="ow赛事 " show="ow赛事" reference="false" /> (别称：<qqbot-cmd-input text="赛事 " show="赛事" reference="false" />)
-• <qqbot-cmd-input text="ow活动 " show="ow活动" reference="false" /> (别称：<qqbot-cmd-input text="活动 " show="活动" reference="false" />)
-• <qqbot-cmd-input text="ow更新 " show="ow更新" reference="false" /> (别称：<qqbot-cmd-input text="版本更新 " show="版本更新" reference="false" />)"""
+🔹 **基础：** /ow 菜单 · /ow 全部 · /ow 速查 · /ow 绑定 [战网ID] · /ow 取图
+🔹 **战绩总结：** /ow 今日 · /ow 昨日 · /ow 本周
+🔹 **对局与玩家：** /ow 数据 [战网ID/模式] · /ow 对局 [战网ID] · /ow 单局 [序号] · /ow 同玩 ID1 ID2 · /ow 段位
+🔹 **强度与图表：** /ow 快速强度 · /ow 竞技强度 · /ow 快速云图 · /ow 竞技云图 · /ow 分布
+🔹 **排行榜：** /ow 省榜 省份 位置 · /ow 绝活榜 省份 英雄
+🔹 **英雄资料：** /ow 威能 英雄名 · /ow 英雄 英雄名 · /ow 百科 英雄名 · /ow 对比 玩家1 玩家2 · /ow 猜猜
+🔹 **资讯：** /ow 商店 · /ow 皮肤 关键词 · /ow 赛事 · /ow 活动 · /ow 更新 latest/small/big · /ow banpick · /ow mappick
+🔹 **AI 趣味：** /ow 是区吗 [战网ID] [局数] · /ow 是区吗结果 · /ow 开庭 · /ow 开庭结果 · /ow 检测
+🔹 **群配置（群主/管理员）：** /ow 群 配置 · /ow 群 适配开 [昵称] · /ow 群 适配精确 · /ow 群 适配关
+🔹 **管理员：** /ow 管理 菜单（部署、运维、维护、封禁全部入口）
+"""
 
         yield event.plain_result(self._format_markdown_by_platform(event, text))
 
 
-    @filter.command('多图测试')
+    @filter.permission_type(filter.PermissionType.ADMIN)
+    @ow_admin.command('测试多图')
     async def multi_image_test(self, event: AstrMessageEvent):
         """多图测试：发送多张测试图片。"""
         imgs_list = []
@@ -3004,7 +3051,8 @@ class OverstatsPlugin(Star):
         async for r in self._send_multiple_images_result(event, imgs_list, '多图测试'):
             yield r
 
-    @filter.command('多图测试2')
+    @filter.permission_type(filter.PermissionType.ADMIN)
+    @ow_admin.command('测试多图2')
     async def multi_image_test_by_url(self, event: AstrMessageEvent):
         """多图测试2：走「URL 直传」发送测试图片。
 
@@ -3042,7 +3090,8 @@ class OverstatsPlugin(Star):
         async for r in self._send_multiple_images_result(event, payload, '多图测试2', use_url=False):
             yield r
 
-    @filter.command('单图测试')
+    @filter.permission_type(filter.PermissionType.ADMIN)
+    @ow_admin.command('测试单图')
     async def single_image_test(self, event: AstrMessageEvent):
         """单图测试：发送单张 test1.png 测试图片。"""
         img_path = self.plugin_data_dir / 'test1.png'
@@ -3059,29 +3108,31 @@ class OverstatsPlugin(Star):
         async for r in self._send_image_result(event, img_bytes, '单图测试'):
             yield r
 
-    @filter.command('owhelp', alias={'ow菜单', 'ow帮助', 'OW帮助', 'help'})
+    @ow_root.command('菜单')
     async def ow_help(self, event: AstrMessageEvent):
         """显示 Overstats 查询菜单，列出所有常用指令入口。"""
-        help_text = """📌 Overstats 查询菜单
-🔗 ➤ <qqbot-cmd-input text="绑定 " show="绑定" reference="false" />示例：绑定 Player#12345
-📋 ➤ <qqbot-cmd-input text="今日总结 " show="今日" reference="false" /> ➤ <qqbot-cmd-input text="昨日总结 " show="昨日" reference="false" /> ➤ <qqbot-cmd-input text="周度总结 " show="本周" reference="false" />
-📊 ➤ <qqbot-cmd-input text="大神数据 " show="大神数据" reference="false" /> ➤ <qqbot-cmd-input text="大神对局 " show="大神对局" reference="false" />可选英雄名/序号 ➤ <qqbot-cmd-input text="单局详细 " show="单局详细" reference="false" />数字 可选英雄名 锐评开/锐评关/全员关
-📈 ➤ <qqbot-cmd-input text="快速强度 " show="快速强度" reference="false" />可选对局数 ➤ <qqbot-cmd-input text="竞技强度 " show="竞技强度" reference="false" />可选对局数 ➤ <qqbot-cmd-input text="获取段位分布 " show="获取段位分布" reference="false" />可选 快速/竞技 段位
-🗺️ ➤ <qqbot-cmd-input text="快速英雄云图 " show="快速云图" reference="false" /> ➤ <qqbot-cmd-input text="竞技英雄云图 " show="竞技云图" reference="false" /> ➤ <qqbot-cmd-input text="历史段位 " show="历史段位" reference="false" />
-🏆 ➤ <qqbot-cmd-input text="省榜 " show="省榜" reference="false" />省份 位置 ➤ <qqbot-cmd-input text="绝活榜 " show="绝活榜" reference="false" />省份 英雄 开放
-⚔️ ➤ <qqbot-cmd-input text="威能 " show="威能" reference="false" />英雄名 ➤ <qqbot-cmd-input text="ow英雄 " show="ow 英雄" reference="false" />英雄名 快速/竞技 段位 ➤ <qqbot-cmd-input text="banpick " show="banpick" reference="false" />可选 快速/竞技 段位 ➤ <qqbot-cmd-input text="mappick " show="mappick" reference="false" />
-📚 ➤ <qqbot-cmd-input text="ow百科 " show="ow百科" reference="false" />英雄名 可选问题 ➤ <qqbot-cmd-input text="英雄对比 " show="英雄对比" reference="false" />玩家1 玩家2 可选英雄/模式/赛季 ➤ <qqbot-cmd-input text="ow猜猜 " show="ow猜猜" reference="false" />可选题型
-🌍 ➤ <qqbot-cmd-input text="同玩查询 " show="同玩查询" reference="false" />ID1 ID2 ➤ <qqbot-cmd-input text="商店 " show="商店" reference="false" /> ➤ <qqbot-cmd-input text="皮肤搜索 " show="皮肤搜索" reference="false" /> ➤ <qqbot-cmd-input text="ow赛事 " show="ow 赛事" reference="false" />
-📰 ➤ <qqbot-cmd-input text="ow更新 " show="ow更新" reference="false" />latest/small/big
-🧪 ➤ <qqbot-cmd-input text="ow是区吗 " show="ow是区吗" reference="false" />战网ID ➤ <qqbot-cmd-input text="ow是区吗结果 " show="ow是区吗结果" reference="false" />
+        help_text = """📌 Overstats 查询菜单（所有指令都以 ow 开头）
+
+🔗 ➤ <qqbot-cmd-input text="ow 绑定 " show="绑定" reference="false" />示例：ow 绑定 Player#12345
+📋 ➤ <qqbot-cmd-input text="ow 今日 " show="今日" reference="false" /> ➤ <qqbot-cmd-input text="ow 昨日 " show="昨日" reference="false" /> ➤ <qqbot-cmd-input text="ow 本周 " show="本周" reference="false" />
+📊 ➤ <qqbot-cmd-input text="ow 数据 " show="数据" reference="false" /> ➤ <qqbot-cmd-input text="ow 对局 " show="对局" reference="false" />可选英雄名/序号 ➤ <qqbot-cmd-input text="ow 单局 " show="单局" reference="false" />数字 可选英雄名 锐评开/锐评关/全员关
+📈 ➤ <qqbot-cmd-input text="ow 快速强度 " show="快速强度" reference="false" />可选对局数 ➤ <qqbot-cmd-input text="ow 竞技强度 " show="竞技强度" reference="false" />可选对局数 ➤ <qqbot-cmd-input text="ow 分布 " show="分布" reference="false" />可选 快速/竞技 段位
+🗺️ ➤ <qqbot-cmd-input text="ow 快速云图 " show="快速云图" reference="false" /> ➤ <qqbot-cmd-input text="ow 竞技云图 " show="竞技云图" reference="false" /> ➤ <qqbot-cmd-input text="ow 段位 " show="段位" reference="false" />
+🏆 ➤ <qqbot-cmd-input text="ow 省榜 " show="省榜" reference="false" />省份 位置 ➤ <qqbot-cmd-input text="ow 绝活榜 " show="绝活榜" reference="false" />省份 英雄 开放
+⚔️ ➤ <qqbot-cmd-input text="ow 威能 " show="威能" reference="false" />英雄名 ➤ <qqbot-cmd-input text="ow 英雄 " show="英雄" reference="false" />英雄名 快速/竞技 段位 ➤ <qqbot-cmd-input text="ow banpick " show="banpick" reference="false" />可选 快速/竞技 段位 ➤ <qqbot-cmd-input text="ow mappick " show="mappick" reference="false" />
+📚 ➤ <qqbot-cmd-input text="ow 百科 " show="百科" reference="false" />英雄名 可选问题 ➤ <qqbot-cmd-input text="ow 对比 " show="对比" reference="false" />玩家1 玩家2 可选英雄/模式/赛季 ➤ <qqbot-cmd-input text="ow 猜猜 " show="猜猜" reference="false" />可选题型
+🌍 ➤ <qqbot-cmd-input text="ow 同玩 " show="同玩" reference="false" />ID1 ID2 ➤ <qqbot-cmd-input text="ow 商店 " show="商店" reference="false" /> ➤ <qqbot-cmd-input text="ow 皮肤 " show="皮肤" reference="false" /> ➤ <qqbot-cmd-input text="ow 赛事 " show="赛事" reference="false" /> ➤ <qqbot-cmd-input text="ow 活动 " show="活动" reference="false" />
+📰 ➤ <qqbot-cmd-input text="ow 更新 " show="更新" reference="false" />latest/small/big
+🧪 ➤ <qqbot-cmd-input text="ow 是区吗 " show="是区吗" reference="false" />战网ID ➤ <qqbot-cmd-input text="ow 是区吗结果 " show="是区吗结果" reference="false" /> ➤ <qqbot-cmd-input text="ow 开庭 " show="开庭" reference="false" />
 🎁 ➤ 段位关键词：青铜/白银/黄金/白金/钻石/大师/宗师/英杰
 💡 大部分指令都可以带 战网id 参数，查询对应的数据，无需重新绑定
-💡 发送 <qqbot-cmd-input text="别称 " show="别称" reference="false" /> 可查看所有指令对应别称列表。"""
+💡 发送 <qqbot-cmd-input text="ow 全部 " show="全部" reference="false" /> 可查看完整指令清单，<qqbot-cmd-input text="ow 管理 菜单 " show="管理菜单" reference="false" /> 可查看管理员指令。
+"""
 
         yield event.plain_result(self._format_markdown_by_platform(event, help_text))
 
 
-    @filter.command('获取图片', alias={'取图', 'ow取图', 'ow获取图片'})
+    @ow_root.command('取图')
     async def get_cached_image(self, event: AstrMessageEvent):
         """补发本地缓存中未过期图片（群聊回复超时未收到时使用）。
 
@@ -3131,115 +3182,115 @@ class OverstatsPlugin(Star):
         async for r in self._send_cached_image_result(event, to_send[0], '获取图片'):
             yield r
 
-    @filter.command('今日总结', alias={'今日', '今日数据'})
+    @ow_root.command('今日')
     async def dashen_today(self, event: AstrMessageEvent, bnet_id: str = ''):
         """生成过去 24 小时内的对局大数据总结卡片。"""
         async for r in self._run_with_cmd_slot(event, lambda: features_summary.dashen_today(self, event, bnet_id)):
             yield r
 
-    @filter.command('昨日总结', alias={'昨日', '昨日数据', '昨天数据'})
+    @ow_root.command('昨日')
     async def dashen_yesterday(self, event: AstrMessageEvent, bnet_id: str = '', _skip_status_prompt: bool = False):
         """统计并生成昨日战绩数据卡片。"""
         async for r in self._run_with_cmd_slot(event, lambda: features_summary.dashen_yesterday(self, event, bnet_id, _skip_status_prompt)):
             yield r
 
-    @filter.command('周度总结', alias={'本周总结', '本周数据', '本周'})
+    @ow_root.command('本周')
     async def dashen_week(self, event: AstrMessageEvent, bnet_id: str = ''):
         """统计本周战绩大数据总结，耗时较长（约 30-60 秒）。"""
         async for r in self._run_with_cmd_slot(event, lambda: features_summary.dashen_week(self, event, bnet_id)):
             yield r
 
-    @filter.command('大神数据', alias={'详情卡片', '战绩查询', '数据'})
+    @ow_root.command('数据')
     async def dashen_profile(self, event: AstrMessageEvent, arg1: str = '', arg2: str = ''):
         """查看玩家详情卡片（支持 快速/竞技 模式）。"""
         async for r in self._run_with_cmd_slot(event, lambda: features_players.dashen_profile(self, event, arg1, arg2)):
             yield r
 
-    @filter.command('大神对局', alias={'最近对局', '战绩', '对局'})
+    @ow_root.command('对局')
     async def dashen_match(self, event: AstrMessageEvent, arg1: str = '', arg2: str = '', arg3: str = ''):
         """查看最近对局列表；带序号时直接出该场单局详情（可与英雄名叠加）。"""
         async for r in self._run_with_cmd_slot(event, lambda: features_players.dashen_match(self, event, arg1, arg2, arg3)):
             yield r
 
-    @filter.command('单局详细', alias={'单局', '单局详情'})
+    @ow_root.command('单局')
     async def dashen_match_detail(self, event: AstrMessageEvent, arg1: str = '', arg2: str = '', arg3: str = ''):
         """查看指定序号的单局多图详细战绩（可加 锐评开/锐评关/全员关 控制开关）。"""
         async for r in self._run_with_cmd_slot(event, lambda: features_players.dashen_match_detail(self, event, arg1, arg2, arg3)):
             yield r
 
-    @filter.command('历史段位', alias={'历届段位'})
+    @ow_root.command('段位')
     async def dashen_rank_history(self, event: AstrMessageEvent, arg1: str = '', arg2: str = ''):
         """追溯玩家的历史天梯段位记录（可选赛季范围）。"""
         async for r in self._run_with_cmd_slot(event, lambda: features_players.dashen_rank_history(self, event, arg1, arg2)):
             yield r
 
-    @filter.command('同玩查询', alias={'开黑胜率'})
+    @ow_root.command('同玩')
     async def dashen_sameplay(self, event: AstrMessageEvent, p1: str = '', p2: str = ''):
         """深度分析两位玩家一同游玩开黑时的战绩与胜率。"""
         async for r in self._run_with_cmd_slot(event, lambda: features_players.dashen_sameplay(self, event, p1, p2)):
             yield r
 
-    @filter.command('快速强度', alias={'快速强度指数'})
+    @ow_root.command('快速强度')
     async def quick_strength(self, event: AstrMessageEvent, arg1: str = '', arg2: str = ''):
         """评估玩家快速模式下的强度指数（可选对局数 3-12）。"""
         async for r in self._run_with_cmd_slot(event, lambda: features_charts.quick_strength(self, event, arg1, arg2)):
             yield r
 
-    @filter.command('竞技强度', alias={'竞技强度指数'})
+    @ow_root.command('竞技强度')
     async def competitive_strength(self, event: AstrMessageEvent, arg1: str = '', arg2: str = ''):
         """评估玩家竞技天梯模式下的强度指数（可选对局数 3-12）。"""
         async for r in self._run_with_cmd_slot(event, lambda: features_charts.competitive_strength(self, event, arg1, arg2)):
             yield r
 
-    @filter.command('快速英雄云图', alias={'快速云图'})
+    @ow_root.command('快速云图')
     async def quick_hero_treemap(self, event: AstrMessageEvent, arg1: str = '', arg2: str = ''):
         """获取快速模式英雄使用率矩形树图（可选赛季）。"""
         async for r in self._run_with_cmd_slot(event, lambda: features_charts.quick_hero_treemap(self, event, arg1, arg2)):
             yield r
 
-    @filter.command('竞技英雄云图', alias={'竞技云图'})
+    @ow_root.command('竞技云图')
     async def competitive_hero_treemap(self, event: AstrMessageEvent, arg1: str = '', arg2: str = ''):
         """获取竞技模式英雄使用率矩形树图（可选赛季）。"""
         async for r in self._run_with_cmd_slot(event, lambda: features_charts.competitive_hero_treemap(self, event, arg1, arg2)):
             yield r
 
-    @filter.command('威能')
+    @ow_root.command('威能')
     async def ow_hero_perk(self, event: AstrMessageEvent, hero_name: str):
         """提取指定英雄的核心威能、机制数据图。"""
         async for r in self._run_with_cmd_slot(event, lambda: features_charts.ow_hero_perk(self, event, hero_name)):
             yield r
 
-    @filter.command('ow英雄')
+    @ow_root.command('英雄')
     async def ow_hero_pick(self, event: AstrMessageEvent, arg1: str = '', arg2: str = '', arg3: str = ''):
         """读取指定英雄在当前天梯的 Pick 率历史走势图（可选模式/段位）。"""
         async for r in self._run_with_cmd_slot(event, lambda: features_charts.ow_hero_pick(self, event, arg1, arg2, arg3)):
             yield r
 
-    @filter.command('省榜', alias={'排行'})
+    @ow_root.command('省榜')
     async def ow_rank_leaderboard(self, event: AstrMessageEvent, province: str, role: str):
         """获取指定地区的大神天梯省榜（位置：tank / dps / healer / open）。"""
         async for r in self._run_with_cmd_slot(event, lambda: features_info.ow_rank_leaderboard(self, event, province, role)):
             yield r
 
-    @filter.command('绝活榜', alias={'英雄省榜'})
+    @ow_root.command('绝活榜')
     async def ow_hero_leaderboard(self, event: AstrMessageEvent, province: str, hero: str, arg3: str = ''):
         """获取指定地区特定英雄的大神专精绝活榜（可选开放队列模式）。"""
         async for r in self._run_with_cmd_slot(event, lambda: features_info.ow_hero_leaderboard(self, event, province, hero, arg3)):
             yield r
 
-    @filter.command('ow百科', alias={'英雄百科', 'ow英雄百科', '百科'})
+    @ow_root.command('百科')
     async def ow_hero_wiki(self, event: AstrMessageEvent, arg1: str = '', arg2: str = '', arg3: str = ''):
         """查看英雄百科概览卡；追加问题则生成英雄问答卡。"""
         async for r in self._run_with_cmd_slot(event, lambda: features_wiki.ow_hero_wiki(self, event, arg1, arg2, arg3)):
             yield r
 
-    @filter.command('英雄对比', alias={'ow英雄对比'})
+    @ow_root.command('对比')
     async def ow_hero_compare(self, event: AstrMessageEvent, arg1: str = '', arg2: str = '', arg3: str = '', arg4: str = '', arg5: str = ''):
         """对比两名玩家指定英雄（缺省为双方时长前三）的核心指标。"""
         async for r in self._run_with_cmd_slot(event, lambda: features_wiki.ow_hero_compare(self, event, arg1, arg2, arg3, arg4, arg5)):
             yield r
 
-    @filter.command('ow猜猜', alias={'猜猜', 'ow猜'})
+    @ow_root.command('猜猜')
     async def ow_guess(self, event: AstrMessageEvent, arg1: str = '', arg2: str = ''):
         """发一道 OW 猜猜题：题面每 15 秒放出一张，最后揭晓答案。
 
@@ -3249,67 +3300,67 @@ class OverstatsPlugin(Star):
         async for r in features_guess.ow_guess(self, event, arg1, arg2):
             yield r
 
-    @filter.command('商店', alias={'ow商店'})
+    @ow_root.command('商店')
     async def ow_shop(self, event: AstrMessageEvent):
         """拉取今日精选商店在售皮肤商品。"""
         async for r in self._run_with_cmd_slot(event, lambda: features_info.ow_shop(self, event)):
             yield r
 
-    @filter.command('ow赛事', alias={'赛事'})
+    @ow_root.command('赛事')
     async def ow_esports(self, event: AstrMessageEvent):
         """获取实时职业赛事对阵及赛程信息。"""
         async for r in self._run_with_cmd_slot(event, lambda: features_info.ow_esports(self, event)):
             yield r
 
-    @filter.command('获取段位分布')
+    @ow_root.command('分布')
     async def get_rank_distribution(self, event: AstrMessageEvent, arg1: str = '', arg2: str = ''):
         """统计天梯全服大盘全英雄数据排行与天梯环境分布（可选模式/段位）。"""
         async for r in self._run_with_cmd_slot(event, lambda: features_charts.get_rank_distribution(self, event, arg1, arg2)):
             yield r
 
-    @filter.command('ow活动', alias={'活动'})
+    @ow_root.command('活动')
     async def ow_activities(self, event: AstrMessageEvent):
         """拉取当前版本限时节日或赛季大活动公告卡片。"""
         async for r in self._run_with_cmd_slot(event, lambda: features_info.ow_activities(self, event)):
             yield r
 
-    @filter.command('banpick', alias={'全英雄排行'})
+    @ow_root.command('banpick')
     async def ban_pick_stats(self, event: AstrMessageEvent, arg1: str = '', arg2: str = ''):
         """获取本周天梯英雄大盘的选禁用排行（可选模式/段位）。"""
         async for r in self._run_with_cmd_slot(event, lambda: features_info.ban_pick_stats(self, event, arg1, arg2)):
             yield r
 
-    @filter.command('mappick')
+    @ow_root.command('mappick')
     async def map_pick_stats(self, event: AstrMessageEvent):
         """从最新补丁中检索当前赛季地图池与轮换出场情况。"""
         async for r in self._run_with_cmd_slot(event, lambda: features_info.map_pick_stats(self, event)):
             yield r
 
-    @filter.command('皮肤搜索')
+    @ow_root.command('皮肤')
     async def skin_search(self, event: AstrMessageEvent, keyword: str = ''):
         """检索包含指定关键词的精选上架皮肤商品卡片。"""
         async for r in self._run_with_cmd_slot(event, lambda: features_info.skin_search(self, event, keyword)):
             yield r
 
-    @filter.command('ow更新', alias={'版本更新'})
+    @ow_root.command('更新')
     async def ow_patch_notes(self, event: AstrMessageEvent, kind: str = 'latest'):
         """拉取外服更新日志卡片（参数：latest / small / big）。"""
         async for r in self._run_with_cmd_slot(event, lambda: features_info.ow_patch_notes(self, event, kind)):
             yield r
 
-    @filter.command('ow开庭', alias={'开庭'})
+    @ow_root.command('开庭')
     async def ow_court(self, event: AstrMessageEvent, arg1: str = '', arg2: str = ''):
         """OW 开庭：AI 对单局数据进行电竞法庭风格分析（测试阶段，仅白名单/管理员可用）。"""
         async for r in self._run_with_cmd_slot(event, lambda: features_court.ow_court(self, event, arg1, arg2), heavy=True):
             yield r
 
-    @filter.command('ow是区吗', alias={'是区吗'})
+    @ow_root.command('是区吗')
     async def ow_shiqu(self, event: AstrMessageEvent, arg1: str = '', arg2: str = '', arg3: str = ''):
         """OW 是区吗：展示上次判定结果。5 分钟内再次发送确认后开启新查询（分级 CD）。可加局数 1~25。"""
         async for r in self._run_with_cmd_slot(event, lambda: features_court.ow_shiqu(self, event, arg1, arg2, arg3), heavy=True):
             yield r
 
-    @filter.command('ow是区吗结果', alias={'是区吗结果'})
+    @ow_root.command('是区吗结果')
     async def ow_shiqu_result(self, event: AstrMessageEvent):
         """OW 是区吗结果：返回上次生成的判定书图片。
 
@@ -3327,7 +3378,7 @@ class OverstatsPlugin(Star):
             except ValueError:
                 pass
 
-    @filter.command('ow开庭结果', alias={'开庭结果'})
+    @ow_root.command('开庭结果')
     async def ow_court_result(self, event: AstrMessageEvent):
         """OW 开庭结果：返回上次开庭审理的判决书图片。
 
@@ -3345,193 +3396,188 @@ class OverstatsPlugin(Star):
             except ValueError:
                 pass
 
-    @filter.command('owAI检测', alias={'AI检测'})
+    @ow_root.command('检测')
     async def ow_ai_test(self, event: AstrMessageEvent):
         """测试是区吗 LLM API 连通性。"""
         async for r in features_court.ow_ai_test(self, event):
             yield r
 
     @filter.permission_type(filter.PermissionType.ADMIN)
-    @filter.command('维护')
+    @ow_admin.command('维护')
     async def maintenance_cmd(self, event: AstrMessageEvent, action: str = ''):
         """设置或取消维护模式（仅 AstrBot 管理员可用）"""
         async for r in features_admin.maintenance_cmd(self, event, action):
             yield r
 
     @filter.permission_type(filter.PermissionType.ADMIN)
-    @filter.command('ow违禁封禁')
+    @ow_admin.command('封禁')
     async def violation_ban_cmd(self, event: AstrMessageEvent, arg1: str = '', arg2: str = ''):
-        """管理员封禁 用户+指令（12小时）。用法：/ow违禁封禁 <用户ID> <指令名>"""
+        """管理员封禁 用户+指令（12小时）。用法：/ow 管理 封禁 <用户ID> <指令名>"""
         async for r in features_admin.violation_ban_cmd(self, event, arg1, arg2):
             yield r
 
     @filter.permission_type(filter.PermissionType.ADMIN)
-    @filter.command('ow违禁解封')
+    @ow_admin.command('解封')
     async def violation_unban_cmd(self, event: AstrMessageEvent, arg1: str = '', arg2: str = ''):
-        """管理员解除 用户+指令 封禁。用法：/ow违禁解封 <用户ID> <指令名>"""
+        """管理员解除 用户+指令 封禁。用法：/ow 管理 解封 <用户ID> <指令名>"""
         async for r in features_admin.violation_unban_cmd(self, event, arg1, arg2):
             yield r
 
     @filter.permission_type(filter.PermissionType.ADMIN)
-    @filter.command('ow连接测试')
+    @ow_admin.command('连通')
     async def connection_test_cmd(self, event: AstrMessageEvent):
         """测试 Overstats 后端连接（仅 AstrBot 管理员可用）"""
         async for r in features_admin.connection_test_cmd(self, event):
             yield r
 
     @filter.permission_type(filter.PermissionType.ADMIN)
-    @filter.command('ow部署')
+    @ow_admin.command('部署')
     async def ow_deploy_cmd(self, event: AstrMessageEvent):
         """一键部署 Overstats 后端（仅 AstrBot 管理员可用，auto 模式生效）"""
         async for r in features_admin.ow_deploy_cmd(self, event):
             yield r
 
     @filter.permission_type(filter.PermissionType.ADMIN)
-    @filter.command('ow部署状态')
+    @ow_admin.command('状态')
     async def ow_deploy_status_cmd(self, event: AstrMessageEvent):
         """查看后端部署状态（仅 AstrBot 管理员可用）"""
         async for r in features_admin.ow_deploy_status_cmd(self, event):
             yield r
 
     @filter.permission_type(filter.PermissionType.ADMIN)
-    @filter.command('ow更新后端')
+    @ow_admin.command('更新后端')
     async def ow_update_backend_cmd(self, event: AstrMessageEvent):
         """更新后端代码并重启（仅 AstrBot 管理员可用，auto 模式生效）"""
         async for r in features_admin.ow_update_backend_cmd(self, event):
             yield r
 
     @filter.permission_type(filter.PermissionType.ADMIN)
-    @filter.command('ow停止后端')
+    @ow_admin.command('停止后端')
     async def ow_stop_backend_cmd(self, event: AstrMessageEvent):
         """停止后端进程（仅 AstrBot 管理员可用，auto 模式生效）"""
         async for r in features_admin.ow_stop_backend_cmd(self, event):
             yield r
 
     @filter.permission_type(filter.PermissionType.ADMIN)
-    @filter.command('ow重启后端')
+    @ow_admin.command('重启后端')
     async def ow_restart_backend_cmd(self, event: AstrMessageEvent):
         """重启后端进程（仅 AstrBot 管理员可用，auto 模式生效）"""
         async for r in features_admin.ow_restart_backend_cmd(self, event):
             yield r
 
     @filter.permission_type(filter.PermissionType.ADMIN)
-    @filter.command('ow部署日志')
+    @ow_admin.command('部署日志')
     async def ow_deploy_logs_cmd(self, event: AstrMessageEvent):
         """查看后端运行日志（仅 AstrBot 管理员可用，auto 模式生效）"""
         async for r in features_admin.ow_deploy_logs_cmd(self, event):
             yield r
 
     @filter.permission_type(filter.PermissionType.ADMIN)
-    @filter.command('ow后端日志')
+    @ow_admin.command('后端日志')
     async def ow_backend_logs_cmd(self, event: AstrMessageEvent):
         """查看后端日志（仅 AstrBot 管理员可用）：auto 读持久化日志，manual 读配置指定的日志文件。"""
         async for r in features_admin.ow_backend_logs_cmd(self, event):
             yield r
 
     @filter.permission_type(filter.PermissionType.ADMIN)
-    @filter.command('ow卸载后端')
+    @ow_admin.command('卸载')
     async def ow_uninstall_backend_cmd(self, event: AstrMessageEvent):
         """卸载 Overstats 后端（仅 AstrBot 管理员可用，auto 模式生效）。"""
         async for r in features_admin.ow_uninstall_backend_cmd(self, event):
             yield r
 
     @filter.permission_type(filter.PermissionType.ADMIN)
-    @filter.command('ow卸载后端执行确认')
+    @ow_admin.command('卸载确认')
     async def ow_uninstall_backend_confirm(self, event: AstrMessageEvent):
         """删除全部后端资源（代码+venv+数据库）。"""
         async for r in features_admin.uninstall_exec(self, event, delete_code=True, delete_venv=True, force=False):
             yield r
 
     @filter.permission_type(filter.PermissionType.ADMIN)
-    @filter.command('ow卸载后端执行仅代码')
+    @ow_admin.command('卸载仅代码')
     async def ow_uninstall_backend_code_only(self, event: AstrMessageEvent):
         """仅删除后端代码目录（含数据库），保留虚拟环境。"""
         async for r in features_admin.uninstall_exec(self, event, delete_code=True, delete_venv=False, force=False):
             yield r
 
     @filter.permission_type(filter.PermissionType.ADMIN)
-    @filter.command('ow卸载后端执行仅venv')
+    @ow_admin.command('卸载仅venv')
     async def ow_uninstall_backend_venv_only(self, event: AstrMessageEvent):
         """仅删除虚拟环境，保留后端代码。"""
         async for r in features_admin.uninstall_exec(self, event, delete_code=False, delete_venv=True, force=False):
             yield r
 
     @filter.permission_type(filter.PermissionType.ADMIN)
-    @filter.command('ow卸载后端执行强制')
+    @ow_admin.command('卸载强制')
     async def ow_uninstall_backend_force(self, event: AstrMessageEvent):
         """强制删除全部后端资源（进程无法正常停止时使用）。"""
         async for r in features_admin.uninstall_exec(self, event, delete_code=True, delete_venv=True, force=True):
             yield r
 
-    @filter.command('群设置')
+    @ow_group.command('配置')
     async def group_config_cmd(self, event: AstrMessageEvent, action: str = '', value: str = ''):
         """查看/切换群组功能配置。"""
         async for r in features_config.group_config_cmd(self, event, action, value):
             yield r
 
-    @filter.command('全量适配开')
+    @ow_group.command('适配开')
     async def full_adapt_enable(self, event: AstrMessageEvent, nickname: str = ''):
         """开启本群的全量消息适配 — @昵称模式（群管理员专属）。"""
         async for r in features_config.full_adapt_enable(self, event, nickname):
             yield r
 
-    @filter.command('全量适配开完全匹配')
+    @ow_group.command('适配精确')
     async def full_adapt_enable_direct(self, event: AstrMessageEvent):
         """开启本群的全量消息适配 — 直接匹配模式（群管理员专属）。"""
         async for r in features_config.full_adapt_enable_direct(self, event):
             yield r
 
-    @filter.command('全量适配关')
+    @ow_group.command('适配关')
     async def full_adapt_disable(self, event: AstrMessageEvent):
         """关闭本群的全量消息适配（群管理员专属）。"""
         async for r in features_config.full_adapt_disable(self, event):
             yield r
 
-    @filter.command('管理')
+    @ow_admin.command('菜单')
     async def admin_menu(self, event: AstrMessageEvent):
         """管理员维护指令菜单（仅 Bot 管理员或群主/群管理员可用）"""
         if not self._is_group_admin(event):
             yield event.plain_result("⚠️ 此命令仅限 Bot 管理员或群主/群管理员使用")
             return
 
-        text = """🛠️ 管理员维护指令菜单
+        text = """🛠️ 管理员维护指令菜单（统一以 ow 管理 开头）
 
 🔧 **维护管理：**
-• <qqbot-cmd-input text="维护 " show="维护 内容" reference="false" /> 开启维护模式（如：维护 服务升级中，暂停服务）
-• <qqbot-cmd-input text="维护 取消 " show="维护 取消" reference="false" /> 关闭维护模式
+• <qqbot-cmd-input text="ow 管理 维护 " show="维护 内容" reference="false" /> 开启维护模式（如：ow 管理 维护 服务升级中，暂停服务）
+• <qqbot-cmd-input text="ow 管理 维护 取消 " show="维护 取消" reference="false" /> 关闭维护模式
 
 ⛔ **违规封禁管理：**
-• <qqbot-cmd-input text="ow违禁封禁 " show="ow违禁封禁 用户ID 指令名" reference="false" /> 封禁用户指定指令12h（如：ow违禁封禁 qqofficial:1170599013 单局详细）
-• <qqbot-cmd-input text="ow违禁解封 " show="ow违禁解封 用户ID 指令名" reference="false" /> 解除用户指定指令封禁
+• <qqbot-cmd-input text="ow 管理 封禁 " show="封禁 用户ID 指令名" reference="false" /> 封禁用户指定指令12h（如：ow 管理 封禁 qqofficial:1170599013 ow 单局）
+• <qqbot-cmd-input text="ow 管理 解封 " show="解封 用户ID 指令名" reference="false" /> 解除用户指定指令封禁
 
-⚙️ **群组配置：**
-• <qqbot-cmd-input text="群设置 " show="群设置" reference="false" /> 查看当前群组功能配置
-• <qqbot-cmd-input text="群设置 提示 开 " show="群设置 提示 开" reference="false" /> / <qqbot-cmd-input text="群设置 提示 关 " show="群设置 提示 关" reference="false" /> 切换首次提示后不再提示
-• <qqbot-cmd-input text="群设置 追加提示 开 " show="群设置 追加提示 开" reference="false" /> / <qqbot-cmd-input text="群设置 追加提示 关 " show="群设置 追加提示 关" reference="false" /> 切换追加交互提示
-• <qqbot-cmd-input text="全量适配开 " show="全量适配开" reference="false" /> [昵称] / <qqbot-cmd-input text="全量适配开完全匹配 " show="全量适配开完全匹配" reference="false" /> / <qqbot-cmd-input text="全量适配关 " show="全量适配关" reference="false" /> 全量适配（@昵称/直接匹配/关闭，按群独立）
+⚙️ **群组配置（也可以让群主直接用 ow 群 系列）：**
+• <qqbot-cmd-input text="ow 群 配置 " show="群配置" reference="false" /> 查看当前群组功能配置
+• <qqbot-cmd-input text="ow 群 适配开 " show="适配开" reference="false" /> [昵称] / <qqbot-cmd-input text="ow 群 适配精确 " show="适配精确" reference="false" /> / <qqbot-cmd-input text="ow 群 适配关 " show="适配关" reference="false" /> 全量适配（@昵称/直接匹配/关闭，按群独立）
 
 🔌 **系统诊断（所有模式通用）：**
-• <qqbot-cmd-input text="ow连接测试 " show="ow连接测试" reference="false" /> 测试 Overstats 后端连接状态
-• <qqbot-cmd-input text="ow部署状态 " show="ow部署状态" reference="false" /> 查看后端接入模式与运行状态
+• <qqbot-cmd-input text="ow 管理 连通 " show="连通测试" reference="false" /> 测试 Overstats 后端连接状态
+• <qqbot-cmd-input text="ow 管理 状态 " show="部署状态" reference="false" /> 查看后端接入模式与运行状态
 
 🚀 **一键部署（仅 auto 托管模式）：**
-• <qqbot-cmd-input text="ow部署 " show="ow部署" reference="false" /> 一键部署后端（首次使用必执行）
-• <qqbot-cmd-input text="ow更新后端 " show="ow更新后端" reference="false" /> 拉取最新代码并重启（跟进原项目更新）
-• <qqbot-cmd-input text="ow停止后端 " show="ow停止后端" reference="false" /> 停止后端进程
-• <qqbot-cmd-input text="ow重启后端 " show="ow重启后端" reference="false" /> 重启后端（修改配置后需执行）
-• <qqbot-cmd-input text="ow部署日志 " show="ow部署日志" reference="false" /> 查看后端运行日志（内存，最近50行）
-• <qqbot-cmd-input text="ow后端日志 " show="ow后端日志" reference="false" /> 查看后端日志（auto: 持久化日志最新30条；manual: 指定文件最后10行）
+• <qqbot-cmd-input text="ow 管理 部署 " show="部署" reference="false" /> 一键部署后端（首次使用必执行）
+• <qqbot-cmd-input text="ow 管理 更新后端 " show="更新后端" reference="false" /> 拉取最新后端代码并重启
+• <qqbot-cmd-input text="ow 管理 停止后端 " show="停止后端" reference="false" /> 停止后端进程
+• <qqbot-cmd-input text="ow 管理 重启后端 " show="重启后端" reference="false" /> 重启后端（修改配置后需执行）
+• <qqbot-cmd-input text="ow 管理 部署日志 " show="部署日志" reference="false" /> 查看后端运行日志（内存，最近50行）
+• <qqbot-cmd-input text="ow 管理 后端日志 " show="后端日志" reference="false" /> 查看后端日志（auto: 持久化日志最新30条；manual: 指定文件最后10行）
 
 🗑️ **后端卸载（仅 auto 托管模式）：**
-• <qqbot-cmd-input text="ow卸载后端 " show="ow卸载后端" reference="false" /> 预览卸载影响（空间/数据库/进程）
-• <qqbot-cmd-input text="ow卸载后端执行确认 " show="ow卸载后端执行确认" reference="false" /> 删除全部后端资源（代码+venv+数据库）
-• <qqbot-cmd-input text="ow卸载后端执行仅代码 " show="ow卸载后端执行仅代码" reference="false" /> 仅删除后端代码（保留venv）
-• <qqbot-cmd-input text="ow卸载后端执行仅venv " show="ow卸载后端执行仅venv" reference="false" /> 仅删除虚拟环境（保留代码）
-• <qqbot-cmd-input text="ow卸载后端执行强制 " show="ow卸载后端执行强制" reference="false" /> 强制删除（进程无法停止时使用）
-
-💡 维护模式开启后，所有指令将直接返回维护内容，不再执行业务逻辑。
-💡 一键部署指令需在配置面板切换为 auto 模式后使用，配置修改后需重载插件生效。
-💡 后端卸载与插件卸载相互独立，卸载后端不影响插件其他功能（manual 模式仍可用）。"""
+• <qqbot-cmd-input text="ow 管理 卸载 " show="卸载" reference="false" /> 预览卸载影响（空间/数据库/进程）
+• <qqbot-cmd-input text="ow 管理 卸载确认 " show="卸载确认" reference="false" /> 删除全部后端资源（代码+venv+数据库）
+• <qqbot-cmd-input text="ow 管理 卸载仅代码 " show="卸载仅代码" reference="false" /> 仅删除后端代码（保留venv）
+• <qqbot-cmd-input text="ow 管理 卸载仅venv " show="卸载仅venv" reference="false" /> 仅删除虚拟环境（保留代码）
+• <qqbot-cmd-input text="ow 管理 卸载强制 " show="卸载强制" reference="false" /> 强制删除全部（进程无法停止时使用）
+"""
         yield event.plain_result(self._format_markdown_by_platform(event, text))
 
 

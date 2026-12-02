@@ -11,17 +11,17 @@ logger = logging.getLogger("astrbot")
 
 async def maintenance_cmd(plugin, event: AstrMessageEvent, action: str = ''):
     """设置或取消维护模式（仅 AstrBot 管理员可用）
-        用法：/维护 内容 或 /维护 取消
+        用法：/ow 管理 维护 内容 或 /ow 管理 维护 取消
         """
     if not action:
-        yield event.plain_result('❌ 请输入维护内容，如：/维护 网易大神维护中，服务暂停，恢复时间未知\n取消维护：/维护 取消')
+        yield event.plain_result('❌ 请输入维护内容，如：/ow 管理 维护 网易大神维护中，服务暂停，恢复时间未知\n取消维护：/ow 管理 维护 取消')
         return
     if action in ('取消', '关闭', '关', 'off'):
         await plugin._set_maintenance(False)
         yield event.plain_result('✅ 维护模式已关闭')
         return
     msg = (event.message_str or '').strip()
-    for prefix in ('/维护', '维护'):
+    for prefix in ('/ow 管理 维护', 'ow 管理 维护'):
         if msg.startswith(prefix):
             full_content = msg[len(prefix):].strip()
             if full_content and full_content not in ('取消', '关闭', '关', 'off'):
@@ -32,9 +32,9 @@ async def maintenance_cmd(plugin, event: AstrMessageEvent, action: str = ''):
 
 
 async def violation_ban_cmd(plugin, event: AstrMessageEvent, arg1: str = '', arg2: str = ''):
-    """管理员封禁 用户+指令（12小时）。用法：/ow违禁封禁 <用户ID> <指令名>"""
+    """管理员封禁 用户+指令（12小时）。用法：/ow 管理 封禁 <用户ID> <指令名>"""
     if not arg1 or not arg2:
-        yield event.plain_result('❌ 用法：/ow违禁封禁 <用户ID> <指令名>\n如：/ow违禁封禁 qqofficial:1170599013 单局详细')
+        yield event.plain_result('❌ 用法：/ow 管理 封禁 <用户ID> <指令名>\n如：/ow 管理 封禁 qqofficial:1170599013 单局详细')
         return
     ban_key = plugin._violation_ban_key(str(arg1), str(arg2))
     bans = plugin._load_violation_bans()
@@ -45,9 +45,9 @@ async def violation_ban_cmd(plugin, event: AstrMessageEvent, arg1: str = '', arg
 
 
 async def violation_unban_cmd(plugin, event: AstrMessageEvent, arg1: str = '', arg2: str = ''):
-    """管理员解除 用户+指令 封禁。用法：/ow违禁解封 <用户ID> <指令名>"""
+    """管理员解除 用户+指令 封禁。用法：/ow 管理 解封 <用户ID> <指令名>"""
     if not arg1 or not arg2:
-        yield event.plain_result('❌ 用法：/ow违禁解封 <用户ID> <指令名>\n如：/ow违禁解封 qqofficial:1170599013 单局详细')
+        yield event.plain_result('❌ 用法：/ow 管理 解封 <用户ID> <指令名>\n如：/ow 管理 解封 qqofficial:1170599013 单局详细')
         return
     ban_key = plugin._violation_ban_key(str(arg1), str(arg2))
     bans = plugin._load_violation_bans()
@@ -63,7 +63,7 @@ async def violation_unban_cmd(plugin, event: AstrMessageEvent, arg1: str = '', a
 async def connection_test_cmd(plugin, event: AstrMessageEvent):
     """测试 Overstats 后端连接（仅 AstrBot 管理员可用）"""
     if plugin.monitor:
-        asyncio.ensure_future(plugin.monitor.record_command('ow连接测试', True))
+        asyncio.ensure_future(plugin.monitor.record_command('ow 管理 连通', True))
     health_url = plugin.base_url.rstrip('/')
     for suffix in ('/api/v2', '/api/v1', '/api'):
         if health_url.endswith(suffix):
@@ -106,7 +106,7 @@ async def ow_deploy_cmd(plugin, event: AstrMessageEvent):
 
 async def ow_deploy_status_cmd(plugin, event: AstrMessageEvent):
     if plugin.monitor:
-        asyncio.ensure_future(plugin.monitor.record_command('ow部署状态', True))
+        asyncio.ensure_future(plugin.monitor.record_command('ow 管理 状态', True))
     '查看后端部署状态（仅 AstrBot 管理员可用）'
     status = await plugin.deploy_manager.get_status()
     state_map = {'idle': '⚪ 未部署', 'deploying': '🔵 部署中', 'running': '🟢 运行中', 'stopped': '🟠 已停止', 'failed': '🔴 失败'}
@@ -131,7 +131,7 @@ async def ow_deploy_status_cmd(plugin, event: AstrMessageEvent):
 
 async def ow_update_backend_cmd(plugin, event: AstrMessageEvent):
     if plugin.monitor:
-        asyncio.ensure_future(plugin.monitor.record_command('ow更新后端', True))
+        asyncio.ensure_future(plugin.monitor.record_command('ow 管理 更新后端', True))
     '更新后端代码并重启（仅 AstrBot 管理员可用，auto 模式生效）'
     if not plugin.deploy_manager.is_auto_mode:
         yield event.plain_result('⚠️ 当前为独立链接模式，后端由您自行部署管理，无法通过插件更新。')
@@ -151,7 +151,7 @@ async def ow_update_backend_cmd(plugin, event: AstrMessageEvent):
 
 async def ow_stop_backend_cmd(plugin, event: AstrMessageEvent):
     if plugin.monitor:
-        asyncio.ensure_future(plugin.monitor.record_command('ow停止后端', True))
+        asyncio.ensure_future(plugin.monitor.record_command('ow 管理 停止后端', True))
     '停止后端进程（仅 AstrBot 管理员可用，auto 模式生效）'
     if not plugin.deploy_manager.is_auto_mode:
         yield event.plain_result('⚠️ 当前为独立链接模式，后端由您自行部署管理。')
@@ -163,7 +163,7 @@ async def ow_stop_backend_cmd(plugin, event: AstrMessageEvent):
 
 async def ow_restart_backend_cmd(plugin, event: AstrMessageEvent):
     if plugin.monitor:
-        asyncio.ensure_future(plugin.monitor.record_command('ow重启后端', True))
+        asyncio.ensure_future(plugin.monitor.record_command('ow 管理 重启后端', True))
     '重启后端进程（仅 AstrBot 管理员可用，auto 模式生效）'
     if not plugin.deploy_manager.is_auto_mode:
         yield event.plain_result('⚠️ 当前为独立链接模式，后端由您自行部署管理。')
@@ -183,7 +183,7 @@ async def ow_restart_backend_cmd(plugin, event: AstrMessageEvent):
 
 async def ow_deploy_logs_cmd(plugin, event: AstrMessageEvent):
     if plugin.monitor:
-        asyncio.ensure_future(plugin.monitor.record_command('ow部署日志', True))
+        asyncio.ensure_future(plugin.monitor.record_command('ow 管理 部署日志', True))
     '查看后端运行日志（仅 AstrBot 管理员可用，auto 模式生效）'
     if not plugin.deploy_manager.is_auto_mode:
         yield event.plain_result('⚠️ 当前为独立链接模式，后端日志请到您部署后端的服务器查看。')
@@ -199,7 +199,7 @@ async def ow_deploy_logs_cmd(plugin, event: AstrMessageEvent):
 
 async def ow_backend_logs_cmd(plugin, event: AstrMessageEvent):
     if plugin.monitor:
-        asyncio.ensure_future(plugin.monitor.record_command('ow后端日志', True))
+        asyncio.ensure_future(plugin.monitor.record_command('ow 管理 后端日志', True))
     '查看后端日志（仅 AstrBot 管理员可用）。\n\n        auto 模式：从专用日志文件中提取最新 30 条记录（与以往一致）；\n        manual 模式：读取配置项「额外日志文件路径」指定文件的最后 10 行。\n        '
     manager = plugin.deploy_manager
     if not manager.is_auto_mode:
@@ -227,7 +227,7 @@ async def ow_backend_logs_cmd(plugin, event: AstrMessageEvent):
 
 async def ow_uninstall_backend_cmd(plugin, event: AstrMessageEvent):
     if plugin.monitor:
-        asyncio.ensure_future(plugin.monitor.record_command('ow卸载后端', True))
+        asyncio.ensure_future(plugin.monitor.record_command('ow 管理 卸载', True))
     '卸载 Overstats 后端（仅 AstrBot 管理员可用，auto 模式生效）。\n\n        独立于插件卸载，安全隔离后端资源删除：\n        - 先停止后端进程，再删除文件，避免数据库损坏\n        - 可选参数：强制 / 仅代码 / 仅venv\n        '
     if not plugin.deploy_manager.is_auto_mode:
         yield event.plain_result('⚠️ 当前为独立链接模式，后端由您自行部署管理，无法通过插件卸载。')
@@ -242,12 +242,12 @@ async def ow_uninstall_backend_cmd(plugin, event: AstrMessageEvent):
             lines.append(f'   • {db_file}')
     lines.append('')
     lines.append('📋 卸载选项：')
-    lines.append('• 回复 /ow卸载后端执行确认 — 删除全部（代码+venv+数据库）')
-    lines.append('• 回复 /ow卸载后端执行仅代码 — 仅删除后端代码（保留venv）')
-    lines.append('• 回复 /ow卸载后端执行仅venv — 仅删除虚拟环境（保留代码）')
-    lines.append('• 回复 /ow卸载后端执行强制 — 强制删除全部（进程无法停止时使用）')
+    lines.append('• 回复 /ow 管理 卸载确认 — 删除全部（代码+venv+数据库）')
+    lines.append('• 回复 /ow 管理 卸载仅代码 — 仅删除后端代码（保留venv）')
+    lines.append('• 回复 /ow 管理 卸载仅venv — 仅删除虚拟环境（保留代码）')
+    lines.append('• 回复 /ow 管理 卸载强制 — 强制删除全部（进程无法停止时使用）')
     lines.append('')
-    lines.append('❗ 卸载后如需重新使用，请重新执行 /ow部署')
+    lines.append('❗ 卸载后如需重新使用，请重新执行 /ow 管理 部署')
     yield event.plain_result('\n'.join(lines))
 
 

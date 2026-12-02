@@ -7,7 +7,7 @@ logger = logging.getLogger("astrbot")
 
 
 async def dashen_bind(plugin, event: AstrMessageEvent, bnet_id: str):
-    """绑定战网账号，格式：/绑定 Player#12345。"""
+    """绑定战网账号，格式：ow 绑定 Player#12345。"""
     CMD = '绑定'
     user_id = event.get_sender_id()
     new_bind_id = bnet_id.strip().lstrip('@')
@@ -15,7 +15,7 @@ async def dashen_bind(plugin, event: AstrMessageEvent, bnet_id: str):
     if nickname and new_bind_id.lower().startswith(nickname.lower()):
         new_bind_id = new_bind_id[len(nickname):]
     if not new_bind_id or ('#' not in new_bind_id and '＃' not in new_bind_id):
-        yield plugin._plain_error_result(event, '❌ 绑定失败！请输入规范战网 ID，严格区分大小写\n格式：/绑定 战网ID，示例：/绑定 Player#12345')
+        yield plugin._plain_error_result(event, '❌ 绑定失败！请输入规范战网 ID，严格区分大小写\n格式：ow 绑定 战网ID，示例：ow 绑定 Player#12345')
         if plugin.monitor:
             asyncio.ensure_future(plugin.monitor.record_command(CMD, False))
         return

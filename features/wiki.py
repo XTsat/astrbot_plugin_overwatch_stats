@@ -15,8 +15,8 @@ async def ow_hero_wiki(plugin, event: AstrMessageEvent, arg1: str = '', arg2: st
             return
         yield plugin._plain_error_result(
             event,
-            '❌ 请输入英雄名称，如：ow百科 安娜\n'
-            '追问英雄细节可附加问题，如：ow百科 安娜 她的威能有哪些',
+            '❌ 请输入英雄名称，如：ow 百科 安娜\n'
+            '追问英雄细节可附加问题，如：ow 百科 安娜 她的威能有哪些',
         )
         return
     # 问题最多取两段：后端按「有 question 即问答模式」分流，不做其它语义解析
@@ -38,13 +38,13 @@ async def ow_hero_wiki(plugin, event: AstrMessageEvent, arg1: str = '', arg2: st
         img_bytes, error_data, err_code = await plugin._fetch_image('/ow-hero-wiki/image', payload)
         if img_bytes:
             success = True
-            async for r in plugin._send_image_result(event, img_bytes, 'ow百科'):
+            async for r in plugin._send_image_result(event, img_bytes, 'ow 百科'):
                 yield r
         else:
             err_msg = error_data.get('message') if error_data else f'未能生成英雄【{hero}】的百科卡片。'
             yield plugin._plain_error_result(event, f'❌ {err_msg}')
     finally:
-        await plugin._finalize_business_status_prompt(prompt_token, success, cmd_name='ow百科', error_code=err_code)
+        await plugin._finalize_business_status_prompt(prompt_token, success, cmd_name='ow 百科', error_code=err_code)
 
 
 async def ow_hero_compare(

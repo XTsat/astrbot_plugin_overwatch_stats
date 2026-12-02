@@ -96,5 +96,5 @@ async def ow_ai_test(plugin, event: AstrMessageEvent):
     """测试是区吗 LLM API 连通性。"""
     ok, msg = await plugin.shiqu_manager.test_connectivity()
     if plugin.monitor:
-        asyncio.ensure_future(plugin.monitor.record_command('owAI检测', ok))
+        asyncio.ensure_future(plugin.monitor.record_command('ow 检测', ok))
     yield event.plain_result(msg)

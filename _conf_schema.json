@@ -51,7 +51,7 @@
       "full_adaptation_nickname": {
         "description": "全量适配昵称兜底",
         "type": "string",
-        "hint": "全量消息适配功能的机器人昵称兜底值。当群内未通过 /全量适配开 昵称 指定昵称、且未能自动探测到机器人昵称时使用。@昵称模式：群聊中发送“@机器人昵称 指令”格式的纯文本消息即可触发对应指令。",
+        "hint": "全量消息适配功能的机器人昵称兜底值。当群内未通过 /ow 群 适配开 昵称 指定昵称、且未能自动探测到机器人昵称时使用。@昵称模式：群聊中发送“@机器人昵称 指令”格式的纯文本消息即可触发对应指令。",
         "obvious_hint": true,
         "default": ""
       },
@@ -62,9 +62,9 @@
         "default": "{\"enabled\":true,\"per_user_max\":2,\"light_max\":0,\"heavy_max\":10}"
       },
       "backend_log_extra_file": {
-        "description": "后端日志文件路径（/ow后端日志 输出该文件最后 10 行）",
+        "description": "后端日志文件路径（/ow 管理 后端日志 输出该文件最后 10 行）",
         "type": "string",
-        "hint": "manual（独立链接）模式下生效；auto 模式下 /ow后端日志 仍读取插件自带的持久化日志，此项不生效。填写后 /ow后端日志 会读取并输出该文件的最后 10 行，便于查看自建后端的日志。建议填写绝对路径（如 /root/overstats/backend.log 或 D:\\overstats\\backend.log）；相对路径按后端代码目录解析。留空则 /ow后端日志 提示到服务器查看日志。",
+        "hint": "manual（独立链接）模式下生效；auto 模式下 /ow 管理 后端日志 仍读取插件自带的持久化日志，此项不生效。填写后 /ow 管理 后端日志 会读取并输出该文件的最后 10 行，便于查看自建后端的日志。建议填写绝对路径（如 /root/overstats/backend.log 或 D:\\overstats\\backend.log）；相对路径按后端代码目录解析。留空则 /ow 管理 后端日志 提示到服务器查看日志。",
         "default": ""
       }
     }
@@ -146,7 +146,7 @@
           "auto_start_on_boot": {
             "description": "插件加载时自动启动后端",
             "type": "bool",
-            "hint": "auto 模式下生效。开启后插件加载时若后端代码与虚拟环境已就绪，将自动启动后端进程。首次部署仍需手动执行 /ow部署。",
+            "hint": "auto 模式下生效。开启后插件加载时若后端代码与虚拟环境已就绪，将自动启动后端进程。首次部署仍需手动执行 /ow 管理 部署。",
             "default": false
           },
           "use_stream_response": {

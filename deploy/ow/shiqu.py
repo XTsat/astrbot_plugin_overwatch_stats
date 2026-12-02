@@ -34,11 +34,11 @@ _OW_EXECUTING_TIMEOUT = 400  # 锁自动释放时间（秒）
 _SHIQU_IMAGE_ENDPOINT = "/dashen-shiqu/image"
 
 _SHIQU_BTN = '<qqbot-cmd-input text="是区吗" show="是区吗" reference="false" />'
-_SHIQU_RESULT_BTN = '<qqbot-cmd-input text="ow是区吗结果" show="ow是区吗结果" reference="false" />'
+_SHIQU_RESULT_BTN = '<qqbot-cmd-input text="ow 是区吗结果" show="ow 是区吗结果" reference="false" />'
 
 # 本地图片缓存中「是区吗」判定书的 command 标记（与 _send_image_result 发送时一致）。
 # 「结果」指令优先按此标记命中本地缓存直接补发，避免每次回放都打后端。
-_SHIQU_CACHE_COMMAND = "是区吗"
+_SHIQU_CACHE_COMMAND = "ow 是区吗"
 
 
 class ShiquManager:
@@ -247,7 +247,7 @@ class ShiquManager:
             # 获取 bnet_id
             target_id = await self._plugin._get_bnet_id(event, bnet_id_input)
             if not target_id:
-                yield event.plain_result(f"❌ 请提供 战网id，或先使用 /绑定 绑定。\n用法：{_SHIQU_BTN} &lt;battle_tag&gt;")
+                yield event.plain_result(f"❌ 请提供 战网id，或先使用 ow 绑定 绑定。\n用法：{_SHIQU_BTN} &lt;battle_tag&gt;")
                 return
             # 注意：last_target 不在此处提前写入，避免用未验证/后端无记录的新 ID
             # 覆盖掉可用的历史 target；改为在 _do_query 查询成功后再写入。
@@ -366,11 +366,11 @@ class ShiquManager:
             # 失败兜底：重置冷却为 0，使下次发送因 cd_raw==0 直接查询，跳过 pending 二次确认（对齐原版错误恢复）。
             await self._reset_cooldown(event)
             await self._set_image_sent(event, False)
-            self._record_cmd('ow是区吗', False, error_code=_err_code)
+            self._record_cmd('ow 是区吗', False, error_code=_err_code)
             return
         async for r in self._plugin._send_image_result(event, img_bytes, "是区吗", ""):
             yield r
-        self._record_cmd('ow是区吗', True)
+        self._record_cmd('ow 是区吗', True)
 
         # 成功：写入本次 target（供「结果」类指令与普通路径复用）、CD 与首日标记
         await self._set_last_target(event, target_id)
@@ -398,7 +398,7 @@ class ShiquManager:
             logger.info(f"[是区吗][uid={uid}] 结果命中本地图片缓存，直接补发")
             async for r in self._plugin._send_cached_image_result(event, cached_path, _SHIQU_CACHE_COMMAND):
                 yield r
-            self._record_cmd('ow是区吗结果', True)
+            self._record_cmd('ow 是区吗结果', True)
             return
 
         # ── ② 本地无图：后端 use_db=true 回放最近一次判定 ──
@@ -435,12 +435,12 @@ class ShiquManager:
                 )
             else:
                 yield event.plain_result(f"❌ 暂无 {target_id} 的最近判定书：{msg or '数据库记录缺失'}。")
-            self._record_cmd('ow是区吗结果', False, error_code=_err_code)
+            self._record_cmd('ow 是区吗结果', False, error_code=_err_code)
             return
         # 回放成功同样会落盘并登记图片缓存（command=是区吗），下次「结果」直接走本地
         async for r in self._plugin._send_image_result(event, img_bytes, _SHIQU_CACHE_COMMAND, ""):
             yield r
-        self._record_cmd('ow是区吗结果', True)
+        self._record_cmd('ow 是区吗结果', True)
 
     # ── 连通性检测（指向后端 /healthz）──
 

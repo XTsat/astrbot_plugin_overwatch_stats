@@ -134,7 +134,7 @@ async def dashen_match_detail(plugin, event: AstrMessageEvent, arg1: str = '', a
         if _gate:
             yield _gate
             return
-        yield plugin._plain_error_result(event, '❌ 请输入战网ID，如：单局详细 Player#12345 1 \n或先使用 /绑定 战网ID，示例：/绑定 Player#12345')
+        yield plugin._plain_error_result(event, '❌ 请输入战网ID，如：ow 单局 Player#12345 1 \n或先使用 ow 绑定 战网ID，示例：ow 绑定 Player#12345')
         return
     # AI 锐评：
     # 1) 显式关键词（锐评 / 锐评开 / 锐评关）优先；
@@ -316,7 +316,7 @@ async def dashen_sameplay(plugin, event: AstrMessageEvent, p1: str = '', p2: str
         if _gate:
             yield _gate
             return
-        yield plugin._plain_error_result(event, '❌ 请先绑定战网ID（/绑定 Player#12345）或输入对战网ID，可用参数：p1战网id p2战网id')
+        yield plugin._plain_error_result(event, '❌ 请先绑定战网ID（ow 绑定 Player#12345）或输入对战网ID，可用参数：p1战网id p2战网id')
         return
     if not p2:
         _gate = await plugin._maintenance_gate(event)

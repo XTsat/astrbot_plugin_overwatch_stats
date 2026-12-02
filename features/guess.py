@@ -15,7 +15,7 @@ from astrbot.api.event import AstrMessageEvent
 
 logger = logging.getLogger("astrbot")
 
-CMD_NAME = 'ow猜猜'
+CMD_NAME = 'ow 猜猜'
 
 # 题目阶段间隔（秒）：后端 stages 的 at_seconds 同样是 15 的整数倍
 _STAGE_INTERVAL = 15
@@ -183,7 +183,7 @@ async def ow_guess(plugin, event: AstrMessageEvent, arg1: str = '', arg2: str = 
     finally:
         clear_answering(event, answer_deadline)
         # 本指令不经过 _run_with_cmd_slot / _finalize_business_status_prompt，
-        # 监控记录需在此补齐，否则「ow猜猜」永远不出现在指令统计里。
+        # 监控记录需在此补齐，否则「ow 猜猜」永远不出现在指令统计里。
         monitor = getattr(plugin, 'monitor', None)
         if monitor:
             asyncio.ensure_future(monitor.record_command(CMD_NAME, success))

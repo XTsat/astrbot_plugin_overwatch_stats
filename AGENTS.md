@@ -61,6 +61,8 @@ Python **3.12+**（AstrBot ≥ v4.14.7 的运行要求）。依赖只进 `requir
 
 指令组 / 子命令 / 事件监听的注册示例、README 命令表格式：见 [`docs/code.md`](docs/code.md)。硬约束：**管理类命令必须加** `@filter.permission_type(filter.PermissionType.ADMIN)`。
 
+- **本项目禁写裸指令**：所有指令挂在 `ow` 指令集下（`@filter.command_group("ow")` → `@ow_root.command(...)`；管理走 `@ow_admin.command(...)`，群配置走 `@ow_group.command(...)`），**不注册别名**——裸指令与别称是与其它插件撞车的唯一来源。新增指令 = 在对应组里加一个子指令，并同步 `_ensure_full_cmd_map` / `_ADMIN_CMD_NAMES` 与 README 指令表。
+
 ## 7. 文档维护规范（强制）
 
 **未同步 `README.md` 与 `CHANGELOG.md` = 任务未完成。** 细则按主题外置，动手前读对应页：
