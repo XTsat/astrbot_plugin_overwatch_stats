@@ -144,8 +144,8 @@ class DeployManager:
 
     @property
     def mode(self) -> str:
-        """当前部署模式：auto（一键托管）或 manual（独立链接）。"""
-        return str(self._config.get("deploy_mode", "manual")).lower()
+        """当前部署模式：auto（一键托管，默认）或 manual（独立链接）。"""
+        return str(self._config.get("deploy_mode", "auto")).lower()
 
     @property
     def is_auto_mode(self) -> bool:
@@ -169,6 +169,15 @@ class DeployManager:
     @property
     def repo_url(self) -> str:
         return str(self._config.get("backend_repo_url", "https://github.com/AddOneSecondL/Overstats.git"))
+
+    @property
+    def is_backend_ready(self) -> bool:
+        """auto 模式下后端是否已安装并正在运行（轻量检查，不发起 git/HTTP）。"""
+        return (
+            (self._backend_dir / "run.py").exists()
+            and venv_ops.exists(self._venv_dir)
+            and self._runner.is_alive
+        )
 
     def resolve_base_url(self) -> str:
         """根据部署模式返回插件应使用的 base_url。
@@ -212,6 +221,99 @@ class DeployManager:
             "github_proxy_fallback": str(self._config.get("github_proxy_fallback", git_ops.DEFAULT_PROXY_FALLBACK) or git_ops.DEFAULT_PROXY_FALLBACK),
             "github_proxy_custom": str(self._config.get("github_proxy_custom", "") or ""),
         }
+
+    async def _select_analysis_provider(self):
+        """选出 AI 锐评要用的模型。
+
+        优先用配置里指定的 Provider；没指定（或找不到）就用 AstrBot
+        当前的对话模型——所以「模型不填」也能自动跑起来。
+        """
+        if self._context is None:
+            return None
+        provider_id = str(self._config.get("analysis_provider_id", "") or "").strip()
+        if provider_id:
+            get_all = getattr(self._context, "get_all_providers", None)
+            if callable(get_all):
+                try:
+                    for provider in get_all() or []:
+                        provider_config = getattr(provider, "provider_config", None) or {}
+                        if str(provider_config.get("id", "")) == provider_id:
+                            return provider
+                except Exception as e:
+                    logger.warning(f"[OverstatsDeploy] 读取 AstrBot 模型列表失败: {e}")
+            logger.warning(
+                f"[OverstatsDeploy] 找不到配置的 AI 锐评模型 {provider_id}，改用当前对话模型"
+            )
+
+        getter = getattr(self._context, "get_using_provider_async", None)
+        if callable(getter):
+            try:
+                provider = await getter()
+                if provider is not None:
+                    return provider
+            except Exception as e:
+                logger.warning(f"[OverstatsDeploy] 读取当前对话模型失败: {e}")
+        getter = getattr(self._context, "get_using_provider", None)
+        if callable(getter):
+            try:
+                provider = getter()
+                if provider is not None:
+                    return provider
+            except Exception as e:
+                logger.warning(f"[OverstatsDeploy] 读取当前对话模型失败: {e}")
+        return None
+
+    async def _resolve_analysis_credentials(self) -> dict:
+        """把选中的 AstrBot Provider 解析成后端需要的接口地址 / Key / 模型名。
+
+        用户已经填了完整的「自定义接口」时不动他们填的值；否则用 Provider
+        的原生配置覆盖，避免让用户把同一套凭据再抄一遍。
+        """
+        provider_id = str(self._config.get("analysis_provider_id", "") or "").strip()
+        custom_fields = ("analysis_base_url", "analysis_api_key", "analysis_model")
+        custom_complete = all(str(self._config.get(key, "") or "").strip() for key in custom_fields)
+        if not provider_id and custom_complete:
+            return {}
+
+        provider = await self._select_analysis_provider()
+        if provider is None:
+            logger.warning("[OverstatsDeploy] 没有可用的 AstrBot 模型，AI 锐评暂不启用")
+            return {}
+
+        provider_config = getattr(provider, "provider_config", None) or {}
+        api_base = str(provider_config.get("api_base", "") or "").strip()
+        raw_keys = provider_config.get("key", "")
+        if isinstance(raw_keys, (list, tuple)):
+            api_key = str(raw_keys[0]).strip() if raw_keys else ""
+        else:
+            api_key = str(raw_keys or "").strip()
+        model = ""
+        get_model = getattr(provider, "get_model", None)
+        if callable(get_model):
+            model = str(get_model() or "").strip()
+        model = model or str(provider_config.get("model", "") or "").strip()
+        if not (api_base and api_key and model):
+            logger.warning(
+                f"[OverstatsDeploy] 模型 {provider_config.get('id', '?')} 缺少接口地址/Key/模型名，"
+                "AI 锐评暂不启用（可在「高级 → AI 锐评」里手动填自定义接口）"
+            )
+            return {}
+        logger.info(
+            f"[OverstatsDeploy] AI 锐评使用模型 {provider_config.get('id', '?')} / {model}"
+        )
+        return {
+            "analysis_base_url": api_base,
+            "analysis_api_key": api_key,
+            "analysis_model": model,
+        }
+
+    async def backend_config(self) -> dict:
+        """生成写入后端用的配置：用 AstrBot 模型凭据覆盖 AI 锐评三元组。"""
+        config = dict(self._config)
+        credentials = await self._resolve_analysis_credentials()
+        if credentials:
+            config.update(credentials)
+        return config
 
     # ------------------------------------------------------------------ #
     # 状态查询
@@ -373,7 +475,7 @@ class DeployManager:
 
                 # 6. 生成配置并启动
                 logs.append("[6/6] 生成配置文件并启动后端...")
-                ok, msg = config_writer.write_config(self._backend_dir, self._config)
+                ok, msg = config_writer.write_config(self._backend_dir, await self.backend_config())
                 if not ok:
                     self._set_state(STATE_FAILED, msg)
                     return DeployResult(False, msg, logs, time.time() - start_time)
@@ -425,7 +527,7 @@ class DeployManager:
                 return DeployResult(False, "虚拟环境未创建，请先执行 /ow 管理 部署", [], 0.0)
 
             # 确保配置文件是最新的
-            ok, msg = config_writer.write_config(self._backend_dir, self._config)
+            ok, msg = config_writer.write_config(self._backend_dir, await self.backend_config())
             if not ok:
                 return DeployResult(False, msg, [], time.time() - start_time)
 
@@ -506,7 +608,7 @@ class DeployManager:
 
                 # 4. 重新生成配置
                 logs.append("[4/5] 重新生成配置文件...")
-                ok, msg = config_writer.write_config(self._backend_dir, self._config)
+                ok, msg = config_writer.write_config(self._backend_dir, await self.backend_config())
                 if not ok:
                     self._set_state(STATE_FAILED, msg)
                     return DeployResult(False, msg, logs, time.time() - start_time)
@@ -544,10 +646,14 @@ class DeployManager:
     # ------------------------------------------------------------------ #
 
     async def maybe_auto_start(self):
-        """auto 模式下，若配置了 auto_start_on_boot 则在插件加载时启动后端。
+        """auto 模式下按「自动安装后端」开关在插件加载时准备后端。
 
-        仅执行一次，避免重复启动。若后端代码与 venv 已就绪则直接 start，
-        否则跳过（用户需手动执行 /ow 管理 部署 完成首次部署）。
+        - 未部署（缺代码或虚拟环境）：自动执行完整 deploy（clone → venv → 依赖 →
+          配置 → 启动 → 健康检查），即「一键安装」；
+        - 已部署：直接 start，不重复拉取代码；
+        - 账号未填好时不发起安装（避免必然失败的克隆/装依赖），只记一行提示。
+
+        仅执行一次；关闭 auto_install 后完全跳过，由管理员执行 /ow 管理 部署。
         """
         if self._auto_started:
             return
@@ -555,18 +661,33 @@ class DeployManager:
 
         if not self.is_auto_mode:
             return
-        if not bool(self._config.get("auto_start_on_boot", False)):
+        if not bool(self._config.get("auto_install", True)):
             return
 
-        # 仅在后端代码与 venv 都已就绪时自动启动，否则首次部署必须手动触发
-        if not (self._backend_dir / "run.py").exists():
-            logger.info("[OverstatsDeploy] auto_start_on_boot 已开启，但后端代码未部署，跳过自动启动")
-            return
-        if not venv_ops.exists(self._venv_dir):
-            logger.info("[OverstatsDeploy] auto_start_on_boot 已开启，但虚拟环境未创建，跳过自动启动")
+        deployed = (self._backend_dir / "run.py").exists() and venv_ops.exists(self._venv_dir)
+        if not deployed:
+            ok, msg = config_writer.validate_accounts(self._config)
+            if not ok:
+                logger.info(
+                    "[OverstatsDeploy] 自动安装已开启，但大神账号未配置完整，跳过自动安装"
+                    f"（{msg}）"
+                )
+                return
+            logger.info("[OverstatsDeploy] 自动安装已开启，开始首次部署后端（耗时数分钟）...")
+            try:
+                result = await self.deploy()
+                if result.success:
+                    logger.info(f"[OverstatsDeploy] 自动安装成功: {result.message}")
+                else:
+                    logger.warning(
+                        f"[OverstatsDeploy] 自动安装失败: {result.message}"
+                        "（可手动执行 /ow 管理 部署，详情看 /ow 管理 部署日志）"
+                    )
+            except Exception as e:
+                logger.warning(f"[OverstatsDeploy] 自动安装异常: {e}（可手动执行 /ow 管理 部署）")
             return
 
-        logger.info("[OverstatsDeploy] auto_start_on_boot 已开启，自动启动后端...")
+        logger.info("[OverstatsDeploy] 自动安装已开启，后端已就绪，自动启动...")
         try:
             result = await self.start()
             if result.success:

@@ -31,8 +31,8 @@
 
 | 方式 | 适合谁 | 前置条件 |
 | :--- | :--- | :--- |
-| `manual` 独立链接（默认） | 已有 Overstats 后端 | 后端 API 地址可达（默认端口 `18080`）；后端监听 `0.0.0.0` 才能跨机访问 |
-| `auto` 一键托管 | 不想自己搭后端 | 服务器有 `git`；填好大神账号 `role_id` + `token`；发 `/ow 管理 部署` |
+| `auto` 一键托管（默认） | 不想自己搭后端 | 服务器有 `git`；在「基础 → 大神账号」加一条 `role_id` + `token`，插件会自行安装并启动后端 |
+| `manual` 独立链接 | 已有 Overstats 后端 | 后端 API 地址可达（默认端口 `18080`）；后端监听 `0.0.0.0` 才能跨机访问 |
 
 ## 二、指令
 
@@ -147,68 +147,76 @@
 
 ## 三、配置
 
-入口：AstrBot WebUI → 插件详情页 → 设置。**生效规则**：插件侧配置（基础 / 输出 / 高级）改完即时生效；切换 `deploy_mode` 要重载插件；`auto` 模式的后端参数改完要 `/ow 管理 重启后端`（插件会重新生成后端的 `config.py`）。
+在 AstrBot WebUI → 插件详情页 → 设置里改。默认「插件自己管后端」：在「基础 → 大神账号」加一条 `role_id` + `token` 并保存（保存会热重载插件），插件就会自行安装并启动后端，首次需要几分钟；其余参数都有默认值，可以不动。
+
+生效规则：保存后立即生效；切换「后端从哪里来」要重载插件；写进后端 `config.py` 的 auto 参数改完要 `/ow 管理 重启后端`。
 
 ### 基础
 
 | 配置项 | 类型 | 默认值 | 说明 |
 | :--- | :--- | :--- | :--- |
-| 后端接入模式（`deploy_mode`） | string | `manual` | 选后端接入方式：`manual` 自己部署、`auto` 插件托管，切完需重载插件 |
-| Overstats API 地址（manual 模式使用）（`overstats_api_url`） | string | `http://127.0.0.1:18080/api/v2` | manual 模式的主后端地址 |
-| Overstats API 地址 2（manual 模式可选）（`overstats_api_url_2`） | string | — | 第二个后端地址（manual，可选） |
-| Overstats API 地址 3（manual 模式可选）（`overstats_api_url_3`） | string | — | 第三个后端地址（manual，可选） |
-| 直接消息处理（`direct_message_handling_enabled`） | bool | `true` | 识别群内直接发出的战网 ID、局号等裸文本 |
-| 未匹配指令返回快速指南（`unmatched_cmd_guide_enabled`） | bool | `false` | 收到识别不了的指令时回一份快速指南 |
-| 全量适配昵称兜底（`full_adaptation_nickname`） | string | — | @昵称模式的昵称兜底值，留空则自动探测 |
-| 指令并发控制（`cmd_concurrency`） | text | — | 并发上限（JSON）：单用户上限、轻/重指令全局容量，超出即拒绝 |
-| 后端日志文件路径（/ow 管理 后端日志 输出该文件最后 10 行）（`backend_log_extra_file`） | string | — | manual 模式下后端日志文件路径，供打开后端日志 |
+| 后端从哪里来（`deploy_mode`） | string | `auto` | 插件自己管（默认）或我自己有后端；改动后重载插件 |
+| 自带后端地址（`overstats_api_url`） | string | `http://127.0.0.1:18080/api/v2` | 选「我自己有后端」时才显示；填带 `/api/v2` 的地址 |
+| 启动时自动准备后端（`auto_install`） | bool | `true` | auto 模式下加载时自动安装并启动后端；关掉就手动 `/ow 管理 部署` |
+| 大神账号（`dashen_accounts`） | template_list | — | 至少一条：备注、role_id、token；账号多可多填几条 |
+| 账号批量导入（`dashen_accounts_bulk`） | text | — | 账号很多时粘贴 JSON 或每行 `name,role_id,token`，与列表按 role_id 合并 |
+| 群内裸发也能查（`direct_message_handling_enabled`） | bool | `true` | 群里直接发战网 ID / 单局数字也能触发查询 |
+| 认不出指令时给提示（`unmatched_cmd_guide_enabled`） | bool | `false` | 收到本插件没有的指令时回一份常用速查 |
+
+#### 怎么拿 role_id 和 token
+
+1. 打开上游 Overstats 的 [Faststart.md](https://github.com/AddOneSecondL/Overstats/blob/main/Faststart.md)，按里面的步骤在网易大神 App / 网页端登录一次。
+2. 从登录后的请求里取 `role_id`（纯数字）和 `token`（长串），后者同时用作业务 token 与 `GL-Bigdata-Auth-Token` 请求头。
+3. 回到「基础 → 大神账号」加一条，把两个值填进去并保存。
+
+> 接下来会做「插件内登录后自动取」的入口，到时候这一步可以省掉；现在先手动填一次。
 
 ### 输出
 
+| 配置项 | 类型 | 默认值 | 说明 |
+| :--- | :--- | :--- | :--- |
+| 出图先存本地（`save_image_locally`） | bool | `false` | 开：先落临时文件再发，发送失败可用 `/ow 取图` 补；关：直接发送 |
+| 图片改用链接发送（`image_url_upload_enabled`） | bool | `false` | QQ 官方机器人绕开 5MB 限制用，需配好下面三项 |
+| 外网访问地址（`media_public_base_url`） | string | — | QQ 能访问到的地址，留空自动探测出口 IP |
+
 <details>
-<summary>图片与直传（6 项）</summary>
+<summary>图片直传服务（进阶，3 项）</summary>
 
 | 配置项 | 类型 | 默认值 | 说明 |
 | :--- | :--- | :--- | :--- |
-| 图片是否保存本地后再发送（`save_image_locally`） | bool | `false` | 图片先落本地再发送，取图功能依赖它 |
-| 图片走 URL 直传（实验功能）（`image_url_upload_enabled`） | bool | `false` | 改用 URL 直传图片，需配好下面三项 |
-| 图片直传服务监听地址（`media_url_server_host`） | string | `0.0.0.0` | 直传服务监听地址 |
-| 图片直传服务端口（`media_url_server_port`） | int | `18357` | 直传服务端口，需对外放行 |
-| 图片直传服务公网地址（`media_public_base_url`） | string | — | 直传服务公网地址，外网访问时必填 |
-| 图片直传链接有效期（秒）（`media_url_ttl`） | int | `900` | 直传链接有效期（秒） |
+| 监听网卡（`media_url_server_host`） | string | `0.0.0.0` | 公网场景用 `0.0.0.0`，`127.0.0.1` QQ 拉不到 |
+| 监听端口（`media_url_server_port`） | int | `18357` | 需在防火墙/安全组放行 |
+| 链接保留时长（秒）（`media_url_ttl`） | int | `900` | 过期清理，QQ 通常几秒内就拉完 |
 
 </details>
 
 ### 数据
 
-仅 auto 托管模式生效。
+后端、赛季与限流参数，默认值就能用；换赛季、端口冲突时才需要展开。
 
 <details>
-<summary>后端服务（5 项）</summary>
+<summary>赛季与区服（6 项）</summary>
 
 | 配置项 | 类型 | 默认值 | 说明 |
 | :--- | :--- | :--- | :--- |
-| 后端仓库地址（`backend_repo_url`） | string | `https://github.com/AddOneSecondL/Overstats.git` | 后端代码仓库地址（git clone / pull 用），默认最上游 |
-| 后端监听地址（`backend_host`） | string | `127.0.0.1` | 后端监听地址，外网访问改成 `0.0.0.0` |
-| 后端监听端口（`backend_port`） | int | `18081` | 后端监听端口 |
-| 插件加载时自动启动后端（`auto_start_on_boot`） | bool | `false` | 插件加载时自动拉起后端 |
-| 流式响应（`use_stream_response`） | bool | `true` | 后端使用流式响应 |
+| 赛事年份参数（`dashen_dts`） | int | `2026` | DTS 年份，跨年才改 |
+| 区服编号（`dashen_server`） | int | `1` | 通常不用动 |
+| 当前赛季编号（`dashen_current_season`） | int | `24` | 新赛季改成新编号 |
+| 历史数据起点（`dashen_history_start_season`） | int | `15` | 能往前查多早 |
+| 英雄榜赛季（`ow_hero_leaderboard_cn_season`） | int | `4` | 国服英雄榜用哪一季 |
+| 猜猜资源目录（`ow_guess_asset_root`） | string | `ow_guess_assets` | 题面图片/音频目录 |
 
 </details>
 
 <details>
-<summary>大神账号（8 项）</summary>
+<summary>后端服务（4 项）</summary>
 
 | 配置项 | 类型 | 默认值 | 说明 |
 | :--- | :--- | :--- | :--- |
-| 大神账号配置（`dashen_accounts`） | template_list | — | 大神账号列表（`name`/`role_id`/`token`），至少填一个 |
-| 批量账号配置（文本）（`dashen_accounts_bulk`） | text | — | 账号较多时用文本批量导入 |
-| 大神 DTS 年份（`dashen_dts`） | int | `2026` | DTS 年份 |
-| 大神 server（`dashen_server`） | int | `1` | 区服编号 |
-| 当前赛季（`dashen_current_season`） | int | `24` | 当前赛季编号 |
-| 历史起始赛季（`dashen_history_start_season`） | int | `15` | 历史数据起始赛季 |
-| 国服英雄榜单赛季（`ow_hero_leaderboard_cn_season`） | int | `4` | 国服英雄榜单赛季 |
-| OW 猜测资源目录（`ow_guess_asset_root`） | string | `ow_guess_assets` | 猜猜题面资源目录 |
+| 后端代码地址（`backend_repo_url`） | string | 官方仓库 | 自动安装从这里拉代码 |
+| 监听地址（`backend_host`） | string | `127.0.0.1` | 要让别的机器访问才改 `0.0.0.0` |
+| 监听端口（`backend_port`） | int | `18081` | 被占用可换 |
+| 流式返回（`use_stream_response`） | bool | `true` | 大响应分块返回 |
 
 </details>
 
@@ -217,10 +225,10 @@
 
 | 配置项 | 类型 | 默认值 | 说明 |
 | :--- | :--- | :--- | :--- |
-| 单账号每秒最大请求数（`dashen_account_max_requests_per_second`） | int | `5` | 单账号每秒请求上限 |
-| 限流窗口（秒）（`dashen_account_rate_limit_window_seconds`） | float | `1.0` | 限流统计窗口（秒） |
-| 账号失败冷却（秒）（`dashen_account_failure_cooldown_seconds`） | int | `60` | 账号失败后的冷却时间（秒） |
-| 最大并发请求数（`dashen_max_concurrent_requests`） | int | `2` | 全局并发请求上限 |
+| 单账号每秒请求上限（`dashen_account_max_requests_per_second`） | int | `5` | 调高易触发上游封控 |
+| 限流统计窗口（秒）（`dashen_account_rate_limit_window_seconds`） | float | `1.0` | 与上一项配合 |
+| 失败后冷却（秒）（`dashen_account_failure_cooldown_seconds`） | int | `60` | 失败账号歇多久再启用 |
+| 后端并发上限（`dashen_max_concurrent_requests`） | int | `2` | 后端同时向上游发几个请求 |
 
 </details>
 
@@ -229,39 +237,56 @@
 
 | 配置项 | 类型 | 默认值 | 说明 |
 | :--- | :--- | :--- | :--- |
-| SQLite 数据库路径（性能监控与调用记录用）（`sqlite_db_path`） | string | — | 统计记录用的数据库位置，留空自动选 |
-| 数据库写入（`enable_database_write`） | bool | `true` | 允许写入数据库 |
+| 数据库路径（`sqlite_db_path`） | string | — | 留空自动放插件数据目录 |
+| 写入调用记录（`enable_database_write`） | bool | `true` | 关掉后监控页没有新数据，查询不受影响 |
 
 </details>
 
 ### 高级
 
-<details>
-<summary>多后端与白名单（4 项）</summary>
+按需开启，不填也能正常查询；AI 锐评不选模型时自动用当前对话模型。
+
+#### AI 锐评
 
 | 配置项 | 类型 | 默认值 | 说明 |
 | :--- | :--- | :--- | :--- |
-| 特权独立后端地址开关（`privileged_backend_enabled`） | bool | `false` | 白名单与管理员走独立后端，与普通流量隔离 |
-| 特权独立后端地址（`privileged_backend_url`） | string | — | 上面那个独立后端的地址，留空回退主地址 |
-| 群白名单（`group_whitelist`） | list | `[]` | 白名单群：跳过拦截；QQ 官方机器人填群 openid |
-| 个人白名单（`user_whitelist`） | list | `[]` | 白名单用户 ID 列表 |
+| 锐评用的模型（`analysis_provider_id`） | string | — | 留空＝用 AstrBot 当前对话模型；也可指定专用模型 |
+| 点评人设（`analysis_persona_prompt`） | text | — | 只写语气与人设，分析任务由后端决定 |
+| 默认就带锐评（`ai_review_auto_enabled`） | bool | `false` | 关：普通用户要加「锐评开」；管理员/白名单始终自动 |
+| 限制每日次数（`ai_review_limit_enabled`） | bool | `true` | 普通用户每天限次，管理员/白名单豁免 |
+| 次数几点重置（`ai_review_reset_hour`） | int | `4` | 本地时间 0–23 |
+| 每天最多几次（`ai_review_daily_limit`） | int | `3` | 仅限次开关开启时生效 |
+
+<details>
+<summary>自定义接口（4 项）</summary>
+
+| 配置项 | 类型 | 默认值 | 说明 |
+| :--- | :--- | :--- | :--- |
+| 自定义接口地址（`analysis_base_url`） | string | — | 一般留空；自备接口时填 OpenAI 兼容地址 |
+| 自定义接口密钥（`analysis_api_key`） | string | — | 仅自备接口时使用 |
+| 自定义模型名（`analysis_model`） | string | — | 仅自备接口时使用 |
+| 自定义接口代理（`analysis_proxy`） | string | — | 访问自备接口的代理 |
 
 </details>
 
-<details>
-<summary>AI 锐评（9 项）</summary>
+#### 白名单与群适配
 
 | 配置项 | 类型 | 默认值 | 说明 |
 | :--- | :--- | :--- | :--- |
-| AI 分析 Base URL（`analysis_base_url`） | string | — | 锐评接口地址 |
-| AI 分析 API Key（`analysis_api_key`） | string | — | 锐评接口 Key |
-| AI 分析模型名（`analysis_model`） | string | — | 锐评模型名 |
-| AI 锐评人设提示词（`analysis_persona_prompt`） | text | — | 锐评人设提示词，决定点评口吻 |
-| AI 分析代理（`analysis_proxy`） | string | — | 访问锐评接口所用代理 |
-| 自动 AI 锐评开关（`ai_review_auto_enabled`） | bool | `false` | 单局详情自动附加 AI 锐评 |
-| AI 锐评每日限次开关（`ai_review_limit_enabled`） | bool | `true` | 限制每人每日锐评次数 |
-| AI 锐评每日重置时刻（`ai_review_reset_hour`） | int | `4` | 每日额度重置时刻（0–23 时） |
-| AI 锐评每日上限次数（`ai_review_daily_limit`） | int | `3` | 每日上限次数 |
+| 豁免的群（`group_whitelist`） | list | `[]` | 维护模式下照常查询；QQ 官方机器人填群 openid |
+| 豁免的用户（`user_whitelist`） | list | `[]` | 维护豁免 + 锐评不限次；QQ 官方机器人填 openid |
+| 机器人昵称兜底（`full_adaptation_nickname`） | string | — | 自动探测不到时用这个昵称 |
+| 并发闸门（`cmd_concurrency`） | text | — | JSON：单人上限、轻/重全局容量，超了直接拒绝 |
+
+<details>
+<summary>独立后端补充（manual 模式，4 项）</summary>
+
+| 配置项 | 类型 | 默认值 | 说明 |
+| :--- | :--- | :--- | :--- |
+| 备用地址（`overstats_api_extra_urls`） | text | — | 每行一个，最多两个；主地址连不上才切换 |
+| 白名单走单独后端（`privileged_backend_enabled`） | bool | `false` | 管理员/白名单走单独节点 |
+| 单独后端地址（`privileged_backend_url`） | string | — | 留空退回主地址 |
+| 后端日志文件（`backend_log_extra_file`） | string | — | manual 模式下 `/ow 管理 后端日志` 读它 |
 
 </details>
 
@@ -270,21 +295,20 @@
 
 | 配置项 | 类型 | 默认值 | 说明 |
 | :--- | :--- | :--- | :--- |
-| 网易大神国际代理（`dashen_international_proxy`） | string | — | 访问大神接口所用国际代理 |
-| 补丁说明使用国际代理（`patch_notes_use_international_proxy`） | bool | `false` | 拉取外服补丁说明时走代理 |
-| 补丁说明国际代理地址（`patch_notes_international_proxy`） | string | — | 补丁说明专用代理地址 |
-| 是否启用 GitHub 加速（`github_proxy_enabled`） | bool | `false` | 克隆/更新后端时走 GitHub 加速 |
-| 自定义 GitHub 加速地址（`github_proxy_custom`） | string | — | 自定义加速地址，填了优先用 |
-| GitHub 主加速地址（`github_proxy_primary`） | string | `https://gh.llkk.cc/` | 主加速地址 |
-| GitHub 备加速地址（`github_proxy_fallback`） | string | `https://gh-proxy.com/` | 备用加速地址，主地址失败时用 |
-| OW 赛事 API Key（`ow_esports_api_key`） | string | — | PandaScore 赛事接口 Key，赛事指令需要 |
+| 大神接口代理（`dashen_international_proxy`） | string | — | 访问大神需要代理时填 |
+| 补丁说明也走代理（`patch_notes_use_international_proxy`） | bool | `false` | 拉外服补丁说明时走代理 |
+| 补丁说明代理地址（`patch_notes_international_proxy`） | string | — | 只给补丁说明用 |
+| 下载后端时用加速（`github_proxy_enabled`） | bool | `false` | 首次克隆就走加速；网络正常建议关 |
+| 自定义加速地址（`github_proxy_custom`） | string | — | 填了优先于主/备地址 |
+| 主加速地址（`github_proxy_primary`） | string | `https://gh.llkk.cc/` | 自动重试的第一选择 |
+| 备用加速地址（`github_proxy_fallback`） | string | `https://gh-proxy.com/` | 主加速也失败时用 |
+| 赛事接口 Key（`ow_esports_api_key`） | string | — | PandaScore 的 Key，赛事功能需要 |
 
 </details>
 
 ## 四、其它
 
 - **查询靠后端**：数据由 Overstats 后端提供，后端不通插件只会报错；排障按「连通 → 状态 → 部署日志 / 后端日志」四步往下看。
-- **两类配置生效方式不同**：插件侧（基础 / 输出 / 高级）改完即时生效；切换 `deploy_mode` 要重载插件；`auto` 模式的后端参数改完要 `/ow 管理 重启后端`。
 - **出图只在本地留 24 小时**：发送成功立刻删，失败才留在缓存（单用户最多 5 张）；群聊回复超时没收到图，用 `/ow 取图` 补发，单条最多补 4 张。
 - **并发满了直接拒，不排队**：单用户 2 条，全局容量按「轻 / 重」两池配置。
 - **锐评按日限次**：默认每人每日 3 次、凌晨 4 点重置，可在「高级 → AI 锐评」调整。

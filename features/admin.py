@@ -200,12 +200,12 @@ async def ow_deploy_logs_cmd(plugin, event: AstrMessageEvent):
 async def ow_backend_logs_cmd(plugin, event: AstrMessageEvent):
     if plugin.monitor:
         asyncio.ensure_future(plugin.monitor.record_command('ow 管理 后端日志', True))
-    '查看后端日志（仅 AstrBot 管理员可用）。\n\n        auto 模式：从专用日志文件中提取最新 30 条记录（与以往一致）；\n        manual 模式：读取配置项「额外日志文件路径」指定文件的最后 10 行。\n        '
+    '查看后端日志（仅 AstrBot 管理员可用）。\n\n        auto 模式：从专用日志文件中提取最新 30 条记录（与以往一致）；\n        manual 模式：读取「高级 → 独立后端」里「后端日志文件」指定文件的最后 10 行。\n        '
     manager = plugin.deploy_manager
     if not manager.is_auto_mode:
         extra_path = manager.extra_log_file_path
         if extra_path is None:
-            yield event.plain_result('⚠️ 当前为独立链接模式，后端日志请到您部署后端的服务器查看。\n如需在群内查看日志，请在插件配置中填写「额外日志文件路径」。')
+            yield event.plain_result('⚠️ 当前为独立链接模式，后端日志请到您部署后端的服务器查看。\n如需在群内查看日志，请在插件配置「高级 → 独立后端」中填写「后端日志文件」。')
             return
         extra_logs = manager.get_extra_log_lines(10)
         if not extra_logs:

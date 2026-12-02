@@ -211,3 +211,8 @@ __marimo__/
 /tests
 pytest.ini
 /.workbuddy
+
+# goal 轮次过程稿（永不提交）
+.runs/
+RUN_LOG.md
+RUN_REPORT.md

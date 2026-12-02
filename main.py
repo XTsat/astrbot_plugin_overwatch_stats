@@ -953,6 +953,30 @@ class OverstatsPlugin(Star):
         """_fetch_image 用：上下文地址（特权分流）优先，其次主地址。"""
         return _ACTIVE_BACKEND_URL.get() or self.base_url
 
+    def _extra_backend_urls(self) -> list[str]:
+        """manual 模式配置的备用后端地址（每行一个，最多 2 个）。
+
+        auto 模式只有一个本地托管后端，备用地址整组忽略；地址同样按
+        「无路径则补 /api/v2」归一化，避免面板漏填路径导致 404。
+        """
+        if getattr(self, 'deploy_manager', None) is not None and self.deploy_manager.is_auto_mode:
+            return []
+        raw = str(self.config.get('overstats_api_extra_urls', '') or '')
+        urls: list[str] = []
+        for line in re.split(r'[\r\n,，;；]+', raw):
+            url = _ensure_backend_base(line.strip())
+            if url and url not in urls:
+                urls.append(url)
+        return urls[:2]
+
+    def _candidate_backend_urls(self, override: str | None=None) -> list[str]:
+        """本次请求的地址尝试顺序：显式地址 / 特权地址 → 主地址 → 备用地址。"""
+        urls = [override or self._resolve_backend_url()]
+        for url in self._extra_backend_urls():
+            if url not in urls:
+                urls.append(url)
+        return urls
+
     def _concurrency_reject_text(self, reason, heavy: bool = False) -> str:
         """并发拒绝文案：按拒绝原因区分个人上限 / 全局槽位已满。"""
         if reason == RejectReason.PER_USER_FULL:
@@ -2014,14 +2038,38 @@ class OverstatsPlugin(Star):
         )
 
     async def _fetch_image(self, endpoint: str, payload: dict=None, timeout: int=600, retry: bool=True, base_url: str | None=None) -> tuple[bytes | None, dict | None, str]:
-        """请求后端图片接口。
+        """请求后端图片接口，按「首选地址 → 备用地址」顺序容错。
 
-        retry=True（默认）：遇到 5xx/internal_error 等瞬时错误 10 秒后自动重试 1 次（共 2 次尝试）；
-        retry=False：只尝试 1 次，失败直接返回（用于避免重复高成本生成）。
-        base_url：显式覆盖地址（用于按功能分流到不同后端）；留空时按解析链取值——
-        上下文中的特权独立后端地址（若开启）→ 主地址 self.base_url。
-        并发控制不在本方法内：由 handler 层 _run_with_cmd_slot 的轻/重全局槽位统一把关。
+        只配置了主地址时行为与单地址一致（含 5xx 自动重试）；配置了
+        「备用后端地址」后，主地址连接失败立即切换下一个地址，每个地址只试
+        一次，避免用户等待多轮 10 秒重试。业务错误（如 bnet_not_found）不切换。
         """
+        candidates = self._candidate_backend_urls(base_url)
+        if len(candidates) == 1:
+            return await self._fetch_image_once(endpoint, payload, timeout, retry, candidates[0])
+        last_result: tuple[bytes | None, dict | None, str] = (
+            None, {'error': 'network_error', 'message': '后端不可达'}, 'network_error'
+        )
+        for index, candidate in enumerate(candidates):
+            result = await self._fetch_image_once(endpoint, payload, timeout, False, candidate)
+            if result[2] != 'network_error':
+                return result
+            last_result = result
+            if index + 1 < len(candidates):
+                logger.warning(f'后端地址不可达，切换备用地址重试: {candidate} → {candidates[index + 1]}')
+        return last_result
+
+    async def _fetch_image_once(self, endpoint: str, payload: dict=None, timeout: int=600, retry: bool=True, base_url: str | None=None) -> tuple[bytes | None, dict | None, str]:
+        """向单个后端地址发一次图片请求（重试策略见 _fetch_image）。"""
+        # auto 模式后端由插件自己托管：还没装好/没起来时给明确提示，而不是一句网络错误
+        _manager = getattr(self, 'deploy_manager', None)
+        if _manager is not None and _manager.is_auto_mode and not _manager.is_backend_ready:
+            logger.warning(f'后端尚未就绪，跳过请求: {endpoint}')
+            return (
+                None,
+                {'error': 'backend_not_ready', 'message': '后端尚未就绪：若已填好「基础」里的大神账号，首次自动安装/启动需要几分钟；进度见 /ow 管理 状态、/ow 管理 部署日志'},
+                'backend_not_ready',
+            )
         url = f'{base_url or self._resolve_backend_url()}{endpoint}'
         payload = payload or {}
         for attempt in ((1, 2) if retry else (1,)):  # 最多 2 次尝试（1 次自动重试），间隔 10 秒

@@ -4,8 +4,8 @@ Overstats 的 config/config.py 是纯 Python 文件，loader.py 仅对 host/port
 支持环境变量覆盖，DASHEN_ACCOUNTS 必须写入文件。因此采用直接生成完整 config.py 的策略：
 从 AstrBot 配置读取用户填写的值，程序化生成合法的 Python 配置文件并覆盖写入。
 
-支持批量账号配置：通过 dashen_accounts_bulk 文本配置项，每行一条账号
-（格式：name,role_id,token），适合需要配置大量账号的场景。
+账号来源两处：`基础` 的账号列表，以及可选的 `dashen_accounts_bulk` 批量导入文本
+（JSON 数组或每行 name,role_id,token）。
 """
 from __future__ import annotations
 
@@ -265,6 +265,28 @@ def _merge_accounts(webui_accounts: list[dict] | None, bulk_accounts: list[dict]
     return merged
 
 
+def _collect_accounts(config: dict) -> list[dict]:
+    """汇总大神账号：配置面板的账号列表 + 可选的批量导入文本，按 role_id 去重。
+
+    批量文本重复时以它为准（通常是后来批量补的）；任一步解析不出有效条目
+    都不报错，继续用另一来源兜底。
+    """
+    webui_accounts = [acc for acc in (config.get("dashen_accounts", []) or []) if isinstance(acc, dict)]
+
+    bulk_text = str(config.get("dashen_accounts_bulk", "") or "")
+    if bulk_text.strip():
+        bulk_accounts = _parse_bulk_accounts(bulk_text)
+        if bulk_accounts:
+            merged = _merge_accounts(webui_accounts, bulk_accounts)
+            logger.info(
+                f"[OverstatsDeploy] 账号合并: 批量文本 {len(bulk_accounts)} 条 + "
+                f"配置面板 {len(webui_accounts)} 条 → 去重后 {len(merged)} 条"
+            )
+            return merged
+        logger.warning("[OverstatsDeploy] 批量账号文本解析无有效账号，仅使用面板配置的账号")
+    return _merge_accounts(webui_accounts, [])
+
+
 def _format_accounts(accounts: list[dict] | None) -> str:
     """将 template_list 形式的大神账号配置格式化为 Python 列表字面量。
 
@@ -304,23 +326,7 @@ def generate_config(config: dict) -> str:
     """
     host = str(config.get("backend_host", "127.0.0.1") or "")
     port = int(config.get("backend_port", 18081) or 18081)
-    webui_accounts = config.get("dashen_accounts", []) or []
-
-    # 批量账号文本：每行一条（name,role_id,token），合并到 WebUI 账号并去重
-    bulk_text = str(config.get("dashen_accounts_bulk", "") or "")
-    if bulk_text.strip():
-        bulk_accounts = _parse_bulk_accounts(bulk_text)
-        if bulk_accounts:
-            accounts = _merge_accounts(webui_accounts, bulk_accounts)
-            logger.info(
-                f"[OverstatsDeploy] 账号合并: 批量文本 {len(bulk_accounts)} 条 + "
-                f"WebUI {len(webui_accounts)} 条 → 去重后 {len(accounts)} 条"
-            )
-        else:
-            accounts = webui_accounts
-            logger.warning(f"[OverstatsDeploy] 批量账号文本解析无有效账号，仅使用 WebUI 账号")
-    else:
-        accounts = webui_accounts
+    accounts = _collect_accounts(config)
     dts = int(config.get("dashen_dts", 2026) or 2026)
     server = int(config.get("dashen_server", 1) or 1)
     dashen_proxy = str(config.get("dashen_international_proxy", "") or "")
@@ -408,20 +414,12 @@ def write_config(backend_dir: str | Path, config: dict) -> tuple[bool, str]:
 def validate_accounts(config: dict) -> tuple[bool, str]:
     """校验大神账号配置是否至少包含一个有效账号。
 
-    同时检查 WebUI 账号和外部账号文件。
+    合并面板账号列表与批量导入文本后，检查是否至少有一个有效账号。
 
     Returns:
         (valid, message)
     """
-    webui_accounts = config.get("dashen_accounts", []) or []
-
-    # 合并批量文本账号
-    bulk_text = str(config.get("dashen_accounts_bulk", "") or "")
-    if bulk_text.strip():
-        bulk_accounts = _parse_bulk_accounts(bulk_text)
-        all_accounts = _merge_accounts(webui_accounts, bulk_accounts)
-    else:
-        all_accounts = webui_accounts
+    all_accounts = _collect_accounts(config)
 
     valid_count = 0
     for acc in all_accounts:
@@ -436,5 +434,5 @@ def validate_accounts(config: dict) -> tuple[bool, str]:
             valid_count += 1
 
     if valid_count == 0:
-        return False, "未配置任何有效的大神账号，请先在 AstrBot 插件配置面板填写至少一个账号的 role_id 和 token，或配置账号文件路径"
+        return False, "还没有可用的大神账号：请在「基础 → 大神账号」添加一条，填好 role_id 和 token"
     return True, f"已配置 {valid_count} 个有效账号"
