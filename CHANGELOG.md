@@ -16,7 +16,7 @@
 - 新增 `core/domain/config.py` 的 `flatten_config()`：初始化时把分组配置拍平成叶子 key，业务读取点无需改动。
 - 不做旧配置迁移：升级后 `deploy_mode`、API 地址、大神账号等需重新填写。
 - **更换插件图标**：`logo.png` 换成守望先锋圆环标志（深色圆角底 + 白色字形 + 橙色弧线），素材为社区矢量重绘、非暴雪官方资产；README 增加「本插件非官方项目，图标为社区素材」声明。
-- **重建 README**：保留「功能 / 指令 / 配置 / 其它」四板块结构，正文全部重写；指令表按权限分三档（所有人 37 / 群主·群管 4 / Bot 管理员 20）并标注类别，配置表 64 项按面板分组生成（含类型与默认值），头部描述取 `metadata.yaml` 的 `desc`。
+- **重建 README**：保留「功能 / 指令 / 配置 / 其它」四板块结构，正文全部重写；指令表按 10 个类别分节（默认展开，仅管理员那 20 条折叠），每行标注权限，配置表 64 项按面板分组生成（含类型与默认值），头部描述取 `metadata.yaml` 的 `desc`。
 - **元数据与署名归位**：`author` / `repo` 改为本仓库（`XTsat` / `XTsat/astrbot_plugin_overwatch_stats`），`name` 与仓库目录对齐为 `astrbot_plugin_overwatch_stats`，补齐 `display_name`（守望先锋国服数据查询）、`category`（game）、`tags`、`short_desc`；`astrbot_version` 与 `support_platforms` 未经逐版本实测，先不声明。
 - 插件标识改名牵连的引用一并更新：`@register` 名称与作者、监控面板 Web API 前缀改为跟随插件标识、前端调试用 mock 地址、部署子系统里写死的数据目录注释。
 - **新增 AGENTS.md 工程规范**：落地 `astrbot-plugin` 模板 v0.3.2（入口 + 11 页 `docs/` 细则），按本项目回填目录结构、`deploy/` 子系统边界与日志存量债务说明。
