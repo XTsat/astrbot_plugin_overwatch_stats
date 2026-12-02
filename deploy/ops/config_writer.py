@@ -454,7 +454,7 @@ def validate_accounts(config: dict) -> tuple[bool, str]:
 # 以避免模板内 f-string 的 {base} 等被误当作格式化字段）。
 _SHIQU_CONFIG_TEMPLATE = '''from __future__ import annotations
 
-"""是区吗（shiqu）独立 LLM 配置（由 astrbot_plugin_overstats auto 部署自动生成）。
+"""是区吗（shiqu）独立 LLM 配置（由 astrbot_plugin_overwatch_stats 的 auto 部署自动生成）。
 
 本文件由插件根据 shiqu_llm_* 配置下发生成，所有值已内嵌为默认值。
 环境变量 OVERSTATS_SHIQU_LLM_* 仍可覆盖对应字段（优先级高于默认值）。

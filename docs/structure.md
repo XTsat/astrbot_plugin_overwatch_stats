@@ -69,7 +69,7 @@ AstrBot 插件有两种主流架构风格，**新建项目时二选一，全程�
 
 ---
 
-## 本项目实际结构（astrbot_plugin_overstats）
+## 本项目实际结构（astrbot_plugin_overwatch_stats）
 
 本仓库是**分层多文件**风格（`main.py` 已超 200 KB，不适用单文件风格）。真实目录：
 

@@ -1,7 +1,7 @@
-# AGENTS.md — astrbot_plugin_overstats
+# AGENTS.md — astrbot_plugin_overwatch_stats
 
 > 本文件是任何 AI 编码代理（agent）进入 **AstrBot 插件项目** 时的**必读入口**：身份、必须遵守的硬规则、细则索引。规范正文按主题外置在 `docs/`，**动手前按索引读对应页**（不在自动注入范围内，`read` 打开）。
-> 适用项目：本仓库 `astrbot_plugin_overwatch_stats`（插件标识 `astrbot_plugin_overstats`，显示名 `overstats`）——守望先锋国服战绩查询插件。
+> 适用项目：本仓库 `astrbot_plugin_overwatch_stats`（插件标识 `XTsat/astrbot_plugin_overwatch_stats`，显示名「守望先锋国服数据查询」）——守望先锋国服战绩查询插件。
 >
 > **模板版本**：v0.3.2（2026-12-03） —— 本行标记本文件对应的 `astrbot-plugin` 模板版本。回填项目内容时**不要改动本行**；只有从上游合并到新版本时才把它更新为合并到的版本。
 > **来源**：本文件是 [agent-templates](https://github.com/XTsat/agent-templates) 的 `templates/astrbot-plugin/AGENTS.md` 副本，最新版见该仓库 `main` 分支。
@@ -13,7 +13,7 @@
 
 AstrBot 插件是 `Star` 子类 + 装饰器（指令组、事件监听、过滤器）；新建项目优先单文件，复杂再分层。文件清单与目录树见 [`docs/structure.md`](docs/structure.md)。
 
-**本项目**：`astrbot_plugin_overstats`（仓库目录名 `astrbot_plugin_overwatch_stats`），守望先锋国服数据查询插件——把战绩查询结果渲染成图片，并附带一套一键部署子系统。版本号唯一来源是 `metadata.yaml` 的 `version`。本仓库是上游 [`Zzzzzzouhang/astrbot_plugin_overstats`](https://github.com/Zzzzzzouhang/astrbot_plugin_overstats) 的 fork，上游同步与本地改动并存时以本文件第 10 节为准。
+**本项目**：`astrbot_plugin_overwatch_stats`（显示名「守望先锋国服数据查询」），守望先锋国服数据查询插件——把战绩查询结果渲染成图片，并附带一套一键部署子系统。版本号唯一来源是 `metadata.yaml` 的 `version`。本仓库是上游 [`Zzzzzzouhang/astrbot_plugin_overstats`](https://github.com/Zzzzzzouhang/astrbot_plugin_overstats) 的 fork，上游同步与本地改动并存时以本文件第 10 节为准。
 
 ## 2. 目录结构与架构
 
@@ -101,5 +101,5 @@ Python **3.12+**（AstrBot ≥ v4.14.7 的运行要求）。依赖只进 `requir
 - **`deploy/` 自成一界**：一键部署子系统只接受「插件数据目录 + config + context」三样输入，**禁止 import `main`**，也不要让 `main.py` 反向依赖 `deploy` 的内部实现（只通过 `DeployManager` 门面）。
 - **数据落盘位置**：统一 `get_astrbot_data_path()/plugin_data/<plugin_name>/`（见 `main.py` 的 `plugin_data_dir`），临时图片在该目录下的 `temp/`；禁止写插件自身目录。
 - **本仓库没有 `requirements.txt`**：运行时依赖由 AstrBot 宿主环境提供（`aiohttp`、`astrbot.api` 等），新增第三方依赖前先确认宿主已装，确认要引入再补 `requirements.txt`。
-- **`metadata.yaml` 现状**：`name` 为 `astrbot_plugin_overstats`（与仓库目录名 `astrbot_plugin_overwatch_stats` 不一致，属历史遗留，改名会牵动插件标识与用户数据目录，需单独评估）；缺 `category` 与 `astrbot_version` 字段——用到新版才有的能力时必须补 `astrbot_version` 下限。
+- **`metadata.yaml` 口径**：`name` 必须与仓库目录同名（`astrbot_plugin_overwatch_stats`），`author` 为本仓库作者（`XTsat`），市场身份是 `XTsat/astrbot_plugin_overwatch_stats`——改 `author` / `name` 等于换插件身份，老用户更新会断、用户数据目录也会变，非发版不要动。`category` 固定 `game`，`tags` 走全量单概念口径；`astrbot_version` 与 `support_platforms` **暂不声明**（未经逐版本实测，填错会把用户拦在加载前），不要为了字段齐全去估填。
 - **上游是第三方仓库**：本仓库 fork 自 `Zzzzzzouhang/astrbot_plugin_overstats`，合并上游时保留本节约定，不要把上游写法当成新规范来源。

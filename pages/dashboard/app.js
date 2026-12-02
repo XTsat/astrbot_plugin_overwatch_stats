@@ -11,10 +11,10 @@ if (!window.AstrBotPluginPage) {
     _mock: true,
     async ready() {
       console.log("[MockBridge] ready");
-      return { pluginName: "overstats_full", pageTitle: "Overstats 监控 (本地测试)" };
+      return { pluginName: "astrbot_plugin_overwatch_stats", pageTitle: "守望先锋监控 (本地测试)" };
     },
     async apiGet(endpoint, params) {
-      let url = "/api/overstats_full/" + endpoint;
+      let url = "/api/astrbot_plugin_overwatch_stats/" + endpoint;
       if (params && Object.keys(params).length) {
         const qs = Object.entries(params)
           .filter(([, v]) => v !== "" && v != null)
@@ -28,7 +28,7 @@ if (!window.AstrBotPluginPage) {
       return resp.json();
     },
     async subscribeSSE(endpoint, handlers) {
-      const url = "/api/overstats_full/" + endpoint;
+      const url = "/api/astrbot_plugin_overwatch_stats/" + endpoint;
       console.log("[MockBridge] SSE", url);
       try {
         const es = new EventSource(url);

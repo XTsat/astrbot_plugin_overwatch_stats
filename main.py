@@ -227,7 +227,7 @@ def _is_valid_cached_image_file(path: str) -> bool:
         return False
     return is_valid_image_head(head)
 
-@register("overstats_full", "YourName", "Overstats 全指令 QQ 机器人插件", "2.10.0")
+@register("astrbot_plugin_overwatch_stats", "XTsat", "守望先锋国服战绩查询插件", "2.10.0")
 class OverstatsPlugin(Star):
     """Overstats 全指令插件。
 
@@ -362,7 +362,7 @@ class OverstatsPlugin(Star):
         self.id_resolve_error_hint = '未查询到id或者id错误，id严格区分大小写'
         self._save_image_locally = bool(self.config.get('save_image_locally', True))
         try:
-            plugin_name = getattr(self, 'name', 'overstats_full')
+            plugin_name = getattr(self, 'name', '') or 'astrbot_plugin_overwatch_stats'
             self.plugin_data_dir = Path(get_astrbot_data_path()) / 'plugin_data' / plugin_name
             self.plugin_data_dir.mkdir(parents=True, exist_ok=True)
             if self._save_image_locally:
@@ -2136,7 +2136,7 @@ class OverstatsPlugin(Star):
                                 error_data['message'] = f'{orig_msg}，网络波动，请重试'
                             if resp.status == 429 or 'too many requests' in str(error_data.get('message', '')).lower():
                                 orig_msg = error_data.get('message', '')
-                                error_data['message'] = f'{orig_msg}。使用人数过多，请稍后再试或尝试自部署Overstats或astrbot_plugin_overstats'
+                                error_data['message'] = f'{orig_msg}。使用人数过多，请稍后再试或尝试自部署 Overstats 或改用其它查询方式'
                             _friendly = _FRIENDLY_UPSTREAM_ERRORS.get(str(error_data.get('error') or ''))
                             if _friendly:
                                 _details = error_data.get('details')
@@ -3537,7 +3537,9 @@ class OverstatsPlugin(Star):
 
     def _register_monitor_apis(self):
         """注册监控面板的 10 个 Web API 端点。"""
-        P = 'astrbot_plugin_overstats'
+        # 前缀必须与 metadata.yaml 的 name 一致：插件页 bridge 按插件标识拼 /api/<name>/<route>，
+        # 写死会在改名后静默 404（面板白屏但不报错）。
+        P = getattr(self, 'name', '') or 'astrbot_plugin_overwatch_stats'
         ctx = self.context
         ctx.register_web_api(f'/{P}/monitor/overview', self._api_monitor_overview, ['GET'], '监控总览')
         ctx.register_web_api(f'/{P}/monitor/commands', self._api_monitor_commands, ['GET'], '指令统计')

@@ -107,7 +107,7 @@ class DeployManager:
     ):
         """
         Args:
-            plugin_data_dir: 插件数据目录（data/plugin_data/overstats_full/）
+            plugin_data_dir: 插件数据目录（data/plugin_data/<插件标识>/）
             config: AstrBot 插件配置字典
             context: AstrBot Context 对象（用于读取全局 pypi 镜像源配置与 KV 存储）
         """
@@ -115,12 +115,12 @@ class DeployManager:
         self._config = config
         self._context = context
 
-        # 部署目录：data/plugin_data/overstats_full/overstats_backend/
+        # 部署目录：data/plugin_data/<插件标识>/overstats_backend/
         self._backend_dir = self._data_dir / "overstats_backend"
         self._venv_dir = self._data_dir / "overstats_backend_venv"
         self._requirements_file = self._backend_dir / "requirements.txt"
 
-        # 持久化日志文件路径：data/plugin_data/overstats_full/overstats_backend.log
+        # 持久化日志文件路径：data/plugin_data/<插件标识>/overstats_backend.log
         self._log_file = self._data_dir / "overstats_backend.log"
 
         # 子进程运行器（内存缓冲 300 行 + 持久化文件 300 行）

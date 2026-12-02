@@ -1,7 +1,7 @@
 <div align="center">
-<img src="logo.png" alt="overstats" width="160" />
-<h1>overstats</h1>
-<p><strong>守望先锋国服数据查询插件：查战绩、出图、带一键部署</strong></p>
+<img src="logo.png" alt="守望先锋国服数据查询" width="160" />
+<h1>守望先锋国服数据查询</h1>
+<p><strong>守望先锋国服战绩查询，结果直接出图</strong></p>
 <p><sub>战绩查询 &nbsp;&nbsp; 数据图表 &nbsp;&nbsp; 赛事资讯 &nbsp;&nbsp; 天梯排行 &nbsp;&nbsp; AI 锐评 &nbsp;&nbsp; 一键部署</sub></p>
 </div>
 
