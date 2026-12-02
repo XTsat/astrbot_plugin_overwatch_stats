@@ -288,5 +288,6 @@
 - 后端不是本插件：查询能力由 [Overstats](https://github.com/AddOneSecondL/Overstats) 提供，本仓库配套的是 [Zzzzzzouhang/Overstats](https://github.com/Zzzzzzouhang/Overstats) 优化版（查询更快、渲染更全）。
 - **别卸载错东西**：AstrBot 插件卸载会删掉整个插件数据目录（后端代码、虚拟环境、临时图片、群组配置全没）；`/ow 管理 卸载` 只删后端资源，插件其余功能与数据保留。推荐流程：`/ow 管理 卸载` 预览 → `/ow 管理 卸载确认` → 再到管理面板卸载插件。卸载不可逆，数据库删了无法恢复。
 - 自测指令 `/ow 管理 测试多图`、`/ow 管理 测试单图` 等用于部署后验证图片渲染链路，日常无需使用（Bot 管理员可用）。
+- **本插件非官方项目，图标为社区素材**；《守望先锋》相关名称与商标归暴雪娱乐所有，本项目与其无隶属或授权关系。
 - 本插件主要代码由 AI 协作完成，遇到异常欢迎提 Issue。
 - 鸣谢：[AddOneSecondL/Overstats](https://github.com/AddOneSecondL/Overstats) 提供后端服务，[AstrBot](https://github.com/AstrBotDevs/AstrBot) 提供机器人开发生态。
