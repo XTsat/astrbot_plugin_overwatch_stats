@@ -128,7 +128,7 @@ class CommandConcurrencyService:
     ) -> SlotTicket:
         """获取一个全局并发槽位。成功返回凭证；被拒绝抛 SlotRejected（不排队、不等待）。
 
-        bypass_heavy_pool：白名单群/人、管理员在重指令池（是区吗/开庭）满时仍准入，
+        bypass_heavy_pool：白名单群/人、管理员在重指令池满时仍准入，
         计数允许超过 heavy_max（超发）；不改变轻池与个人上限的判定。
         """
         request = SlotRequest.of(

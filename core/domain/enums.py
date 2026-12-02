@@ -10,7 +10,7 @@ from enum import Enum
 class CommandClass(str, Enum):
     """指令轻重分类。
 
-    重指令（是区吗 / 开庭）在后端会放大成数百次 LLM 子请求，
+    重指令在后端会放大成数百次子请求，
     独占独立的重指令并发池；轻指令（其余全部业务指令）走轻指令池，
     默认不限制、直连后端。两个池容量独立配置、互不挤占。
     """
@@ -31,4 +31,4 @@ class RejectReason(str, Enum):
 
     PER_USER_FULL = "per_user_full"      # 该用户个人并发已达上限
     LIGHT_FULL = "light_full"            # 轻指令全局并发已满
-    HEAVY_FULL = "heavy_full"            # 重指令（是区吗/开庭）全局并发已满
+    HEAVY_FULL = "heavy_full"            # 重指令全局并发已满

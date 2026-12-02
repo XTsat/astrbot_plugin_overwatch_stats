@@ -81,25 +81,11 @@ except ImportError:  # 插件作为顶层模块加载时
     from core.platform.media_url import MediaURLServer  # type: ignore[no-redef]
     from core.platform.qq_url_sender import UrlSendResult, send_images_by_url  # type: ignore[no-redef]
 
-# OW 开庭模块（独立封装，避免主文件臃肿）
-try:
-    from .deploy.ow.court import CourtManager
-    from .deploy.ow.shiqu import _SHIQU_CACHE_COMMAND, ShiquManager
-except ImportError:
-    from deploy.ow.court import CourtManager  # type: ignore[no-redef]
-    from deploy.ow.shiqu import _SHIQU_CACHE_COMMAND, ShiquManager  # type: ignore[no-redef]
-
 # 监控模块
 try:
     from .deploy import MonitorCollector, MonitorLogHandler, MonitorSSEQueue, BackendMetricsReader
 except ImportError:
     from deploy import MonitorCollector, MonitorLogHandler, MonitorSSEQueue, BackendMetricsReader  # type: ignore[no-redef]
-
-# 是区吗 / 开庭调用日志读取（后端 shiqu_llm.sqlite3）
-try:
-    from .deploy.ow.shiqu_sqlite import ShiquSqliteReader, CourtSqliteReader
-except ImportError:
-    from deploy.ow.shiqu_sqlite import ShiquSqliteReader, CourtSqliteReader  # type: ignore[no-redef]
 
 # Web API helpers
 from astrbot.api.web import request, json_response, error_response, stream_response
@@ -111,7 +97,6 @@ try:
     from .features import players as features_players
     from .features import charts as features_charts
     from .features import info as features_info
-    from .features import court as features_court
     from .features import admin as features_admin
     from .features import config as features_config
     from .features import wiki as features_wiki
@@ -122,7 +107,6 @@ except ImportError:  # 插件作为顶层模块加载时
     from features import players as features_players  # type: ignore[no-redef]
     from features import charts as features_charts  # type: ignore[no-redef]
     from features import info as features_info  # type: ignore[no-redef]
-    from features import court as features_court  # type: ignore[no-redef]
     from features import admin as features_admin  # type: ignore[no-redef]
     from features import config as features_config  # type: ignore[no-redef]
     from features import wiki as features_wiki  # type: ignore[no-redef]
@@ -248,12 +232,12 @@ class OverstatsPlugin(Star):
     # v3 重构取消等待队列后不再有「拥堵暂停 + 预计等待」概念——获得不到槽位直接失败，
     # 让用户稍后重试，而不是进队列干等把 QQ 回复窗口耗光。
     _CONCURRENCY_FULL_MSG = '⚠️ 当前使用人数过多（并发已满），请稍后再试。'
-    # 重指令（是区吗 / 开庭）并发已满拒绝文案：单独措辞，便于用户理解是高成本指令池满。
-    _HEAVY_FULL_MSG = '⚠️ 当前使用人数过多（是区吗/开庭并发已满），请稍后再试。'
+    # 重指令池并发已满的拒绝文案：单独措辞，便于用户理解是高成本指令池满。
+    _HEAVY_FULL_MSG = '⚠️ 当前使用人数过多（并发已满），请稍后再试。'
     # 运行槽位兜底回收阈值（秒）：任何槽位占用超过该时长即视为异常，由 _slot_reclaim_loop
     # 周期调用 expire_all() 回收。回收是幂等的——对应指令日后真正结束时其 release 只抵扣、
     # 不重复递减，因此不会让并发计数永久偏低。
-    # 取值 3600（60 分钟）是刻意决策：正常重指令（是区吗/开庭）最坏持槽 ≈ HTTP 超时
+    # 取值 3600（60 分钟）是刻意决策：正常重指令最坏持槽 ≈ HTTP 超时
     # （630/900s）+ 发送开销 ≈ 16 分钟，低于该阈值——正常路径永不触发回收，capacity 因此
     # 成为可承诺的硬约束（同时最多 N 条重指令在整个后端管线里，不随时间稀释）。回收器只兜
     # 真正的泄漏：非 HTTP 阶段挂起（战网 ID 解析 / 图片上传）或生成器被丢弃未走 finally。
@@ -291,10 +275,8 @@ class OverstatsPlugin(Star):
     _REPLY_MSG_ID_TTL = 300                       # QQ 回复消息 msg_id 过期时间（秒）
     _TIMEOUT_WARN_BEFORE = 290                    # 4分50秒：仍未返回则主动预警
     _IMAGE_CACHE_TTL = 86400                       # 发送失败图片的本地保留时长（24 小时）；发送成功即删
-    # 豁免「发出即删」的指令：这些图片是「是区吗结果 / 上次结果」的本地复用来源，
-    # 删掉会让每次取图都打回后端 use_db=true 重渲染（630~900s 预算），故仍按 TTL 保留。
-    # 取值复用 shiqu 模块的缓存标记，避免两处口径漂移。
-    _IMAGE_CACHE_KEEP_COMMANDS = frozenset({_SHIQU_CACHE_COMMAND})
+    # 本轮没有需要跨指令复用的图片，集合留空但保留扩展点。
+    _IMAGE_CACHE_KEEP_COMMANDS: frozenset[str] = frozenset()
     # 发送探针（见 _install_send_probe）：AstrBot 的 RespondStage 对 event.send() 的异常
     # 只 logger.error 不重抛，插件侧 try/except 收不到失败信号，会把「其实没发出去」的图
     # 当成功删掉。故在 event 实例上包一层 send，失败时先记 extra 再原样重抛。
@@ -354,8 +336,6 @@ class OverstatsPlugin(Star):
         self.daily_group_prompt_notice = '群内使用请手动<qqbot-cmd-input text=" " show="@机器人" reference="false"/>或点击<qqbot-cmd-input text="快捷指令" show="快捷指令" reference="false"/>按钮，纯文本无法识别。'
         self.error_append_notice = '如需重新发起指令，请手动<qqbot-cmd-input text=" " show="@机器人" reference="false"/>或点击<qqbot-cmd-input text="快捷指令" show="快捷指令" reference="false"/>按钮，纯文本无法识别。'
         self.daily_prompt_pending_users: set[str] = set()
-        # 跨功能并发守卫：同一用户同一时间 是区吗/开庭 最多一条在执行（两管理器共用）
-        self._ow_executing: set[str] = set()
         # 指令级提示状态：event id -> (指令到达时刻, 已推送提示标记)，
         # 供业务层判定「正在计算…」状态提示是否已注定过期（避免发送必然失败的消息）
         self._cmd_notice_state: dict[int, tuple[float, asyncio.Event]] = {}
@@ -387,7 +367,6 @@ class OverstatsPlugin(Star):
         self._http_session: aiohttp.ClientSession | None = None
         # 周度总结专属后端并发上限（单条指令会打一次后端，故等价于同时最多 2 条周度总结在跑）
         self._weekly_summary_semaphore = asyncio.Semaphore(2)
-        # 是区吗不再单独限并发：由 handler 层 _run_with_cmd_slot 的重指令池（heavy_max）统一把关。
         # 高峰排队提示：群聊业务指令无法立即获得全局槽位（等待队列非空 / 运行槽位已满）时，
         # 入队前即以后台任务推送「排队中」提示（含排队人数与「回复即将超时，请稍后点 获取图片」），
         # 不再等到 4:50 超时预警才告知；提示推送成功后，4:50 的超时预警不再重复发送。管理员/白名单不受限。
@@ -435,8 +414,6 @@ class OverstatsPlugin(Star):
             running_provider=self._cmd_concurrency.snapshot,
             congestion_threshold=self._CONGESTION_RUNNING_THRESHOLD,
         )
-        self.court_manager = CourtManager(self)
-        self.shiqu_manager = ShiquManager(self)
         # 图片直传静态服务（懒启动）：把图片暴露成公网 URL，供 QQ 开放接口自行拉取，
         # 绕开 AstrBot 图片分支写死的 base64 上传（详见 core/platform/media_url.py）。
         self._media_url_server: MediaURLServer | None = None
@@ -847,9 +824,9 @@ class OverstatsPlugin(Star):
                         但轻/重全局槽位容量仍然生效。
           per_user_max: 同一用户并发上限（默认 2，轻/重合并单一计数；
                         特权用户不受约束）。
-          light_max:    轻指令（除 是区吗/开庭 外的全部业务指令）全局并发容量，
+          light_max:    轻指令（除重指令外的全部业务指令）全局并发容量，
                         默认 0 = 不限制，即无限直连后端、由后端自行调度。
-          heavy_max:    重指令（仅 是区吗 / 开庭）全局并发容量，默认 10；
+          heavy_max:    重指令全局并发容量（当前业务指令都走轻指令池），默认 10；
                         超出即拒绝并返回文案，不排队。轻/重两池相互独立。
                         白名单群/人、管理员豁免该池（池满仍准入，允许超发）；
                         并发总开关关闭不取消该容量（重池池满仍拒普通用户）。
@@ -925,7 +902,7 @@ class OverstatsPlugin(Star):
         """获取指令并发槽位（轻/重独立池，超限即拒）。
 
         成功返回槽位凭证；被拒绝抛 SlotRejected（个人并发已满 / 轻或重全局槽位已满）。
-        heavy：重指令标记（仅 是区吗/开庭），进入独立的重指令池。
+        heavy：重指令标记，进入独立的重指令池（当前业务指令都为轻指令）。
         bypass_heavy_pool：白名单群/人、管理员在重池满时仍准入（允许超发）。
         与 privileged 解耦——并发总开关关闭时所有人 privileged，但重池容量仍生效。
         """
@@ -944,39 +921,9 @@ class OverstatsPlugin(Star):
         """
         await self._cmd_concurrency.release(self._cmd_user_key(event), slot_id)
 
-    # ── 后端地址路由（主地址 / 第二、第三地址 / 是区吗专属地址 / 特权独立地址）──
+    # ── 后端地址路由（主地址 / 第二、第三地址 / 特权独立地址）──
 
-    def _shiqu_dedicated_active(self) -> bool:
-        """是区吗专属地址分流是否实际生效（开启 + manual 模式 + 所选地址与主地址不同）。
 
-        生效时 shiqu 相关请求显式传 base_url；未生效时传 None，
-        让 _fetch_image 走默认解析链（上下文特权地址 → 主地址）。
-        """
-        if not self._strict_bool(self.config.get('shiqu_dedicated_address_enabled'), False):
-            return False
-        if getattr(self, 'deploy_manager', None) is not None and self.deploy_manager.is_auto_mode:
-            return False
-        return bool(self.shiqu_base_url) and self.shiqu_base_url != self.base_url
-
-    @property
-    def shiqu_base_url(self) -> str:
-        """「是区吗」使用的后端地址。
-
-        开启专属地址分流后指向所选地址（第二 / 第三 / 主），否则与主地址一致。
-        仅 manual（独立链接）模式支持多地址；auto 模式或所选地址留空时自动回退主地址。
-        """
-        if not self._strict_bool(self.config.get('shiqu_dedicated_address_enabled'), False):
-            return self.base_url
-        if getattr(self, 'deploy_manager', None) is not None and self.deploy_manager.is_auto_mode:
-            return self.base_url
-        which = str(self.config.get('shiqu_dedicated_address', 'second') or 'second').strip().lower()
-        if which == 'third':
-            url = str(self.config.get('overstats_api_url_3', '') or '').strip()
-        elif which == 'main':
-            url = ''
-        else:
-            url = str(self.config.get('overstats_api_url_2', '') or '').strip()
-        return _ensure_backend_base(url) or self.base_url
 
     @property
     def privileged_base_url(self) -> str:
@@ -1018,11 +965,11 @@ class OverstatsPlugin(Star):
         """业务指令并发控制包装器：在 main.py handler 层统一获取/释放全局槽位。
 
         - 仅"需要访问后端且触发 LLM 生成"的业务指令使用本包装；绑定/帮助/管理/测试类指令、
-          结果读取类（ow 是区吗结果/ow 开庭结果，use_db=True 快速读取，不触发 LLM 扇出）以及
+          结果读取类（本地缓存直发，不触发后端生成）以及
           「获取图片」（读本地缓存）均不经过并发控制。
         - 轻/重指令全局槽位相互独立（heavy=False / True）：
           轻指令池默认 0 = 不限制，即无限直连后端、由后端自行调度并发；
-          重指令池（仅 是区吗 / 开庭）默认 10。
+          重指令池默认 10（当前无重指令使用）。
         - 超限即拒：获得不到槽位立即返回拒绝文案，不排队、不干等——
           排队等待正是 QQ 群聊「msg_id 已过期」与后端被瞬时打满的主要来源。
         - 单用户并发上限（per_user_max，默认 2）跨轻/重单一计数；
@@ -1054,7 +1001,7 @@ class OverstatsPlugin(Star):
         _job_token = None
         try:
             privileged = self._is_privileged(event)
-            # 白名单群/人、管理员：重指令池（是区吗/开庭）满时仍准入，避免高峰期被「并发已满」挡住。
+            # 白名单群/人、管理员：重指令池满时仍准入，避免高峰期被「并发已满」挡住。
             # 不含「并发总开关关闭」——该情形下重池容量仍按配置生效。
             bypass_heavy_pool = heavy and (
                 self._is_whitelisted(event) or self._is_astrbot_admin(event)
@@ -1375,7 +1322,7 @@ class OverstatsPlugin(Star):
     def _get_today_reset_ts(reset_hour: int = 4) -> int:
         """返回最近一次某整点（本地时间）的 Unix 时间戳，用于每日计数重置。
 
-        参考「是区吗」功能的每日重置逻辑：重置时刻可配置（默认 4 点）。
+        参考每日重置逻辑：重置时刻可配置（默认 4 点）。
         若当前时间早于今日该整点，则返回昨日该整点（即当前所处计日周期起点）。
         """
         reset_hour = max(0, min(23, int(reset_hour)))
@@ -1387,7 +1334,7 @@ class OverstatsPlugin(Star):
         return int(reset_ts)
 
     async def _ai_review_limit_check(self, event: AstrMessageEvent, want_analyze: bool) -> tuple[bool, int, bool, int]:
-        """单局详细 AI 锐评每日限次检查（参考「是区吗」每日重置与分级豁免逻辑）。
+        """单局详细 AI 锐评每日限次检查（每日重置 + 分级豁免）。
 
         返回 (allow_analyze, used_count, blocked, limit):
           - allow_analyze: 本次是否应执行 AI 锐评
@@ -1742,10 +1689,10 @@ class OverstatsPlugin(Star):
 
     @staticmethod
     def _is_resumable_endpoint(endpoint: str) -> bool:
-        """只重放普通图片接口；跳过是区吗/开庭等 AI 生成类，避免重复高成本生成。"""
+        """只重放普通图片接口，跳过对成本敏感的重接口，避免重复生成。"""
         if not endpoint or not endpoint.endswith('/image'):
             return False
-        return not any(x in endpoint for x in ('/dashen-shiqu/', '/dashen-court/'))
+        return True
 
     @staticmethod
     def _sanitize_inflight_payload(payload: dict) -> dict:
@@ -2070,8 +2017,8 @@ class OverstatsPlugin(Star):
         """请求后端图片接口。
 
         retry=True（默认）：遇到 5xx/internal_error 等瞬时错误 10 秒后自动重试 1 次（共 2 次尝试）；
-        retry=False：只尝试 1 次，失败直接返回（是区吗/开庭等 AI 生成类功能使用，避免重复高成本生成）。
-        base_url：显式覆盖地址（用于「是区吗」专属地址分流）；留空时按解析链取值——
+        retry=False：只尝试 1 次，失败直接返回（用于避免重复高成本生成）。
+        base_url：显式覆盖地址（用于按功能分流到不同后端）；留空时按解析链取值——
         上下文中的特权独立后端地址（若开启）→ 主地址 self.base_url。
         并发控制不在本方法内：由 handler 层 _run_with_cmd_slot 的轻/重全局槽位统一把关。
         """
@@ -2273,7 +2220,7 @@ class OverstatsPlugin(Star):
 
         投递结果由发送探针判定（框架会吞掉 event.send 的异常，见 _install_send_probe）：
         确认送达才删除本地文件与缓存索引，未送达则保留给「获取图片」补发。
-        命中 _IMAGE_CACHE_KEEP_COMMANDS 的指令（「是区吗」判定书）不删，仍按 24 小时保留。
+        命中 _IMAGE_CACHE_KEEP_COMMANDS 的指令不删，仍按 24 小时保留（当前集合为空）。
         """
         if await self._try_send_images_by_url(event, [img_bytes], command) is not None:
             return
@@ -2303,7 +2250,7 @@ class OverstatsPlugin(Star):
         两张及以上才合并为一条富媒体消息（见 _send_cached_images_result）。
         调用方需确保 path 已通过 _is_valid_cached_image_file 校验。
         补发确认送达后同样立即删除该文件（与「发出即删」一致），未送达则保留可再次取回；
-        command 命中 _IMAGE_CACHE_KEEP_COMMANDS 时豁免（「是区吗」判定书要继续供「结果」复用）。
+        command 命中 _IMAGE_CACHE_KEEP_COMMANDS 时豁免（当前集合为空，等价于不豁免）。
         """
         self._install_send_probe(event)
         try:
@@ -2338,7 +2285,7 @@ class OverstatsPlugin(Star):
         触发面与 5×30s 重试风暴的影响范围。单张请走 _send_cached_image_result。
         调用方需确保 paths 均通过 _is_valid_cached_image_file 校验。
         补发确认送达后立即删除这批文件（与「发出即删」一致），未送达则保留可再次取回；
-        command 命中 _IMAGE_CACHE_KEEP_COMMANDS 时豁免（「是区吗」判定书要继续供「结果」复用）。
+        command 命中 _IMAGE_CACHE_KEEP_COMMANDS 时豁免（当前集合为空，等价于不豁免）。
         """
         self._install_send_probe(event)
         try:
@@ -2412,7 +2359,7 @@ class OverstatsPlugin(Star):
 
             仅收录业务查询指令；管理/部署类指令需真实@机器人触发（避免权限绕过）。
             表与 @filter.command 声明保持同步，新增业务指令时在此追加一行即可。
-            注意：「ow 是区吗」/「ow 开庭」等高成本 AI 指令不得加入此表，
+            注意：高成本 AI 指令不得加入此表，
             必须通过 @机器人显式触发。
             """
         if self._full_adapt_map is not None:
@@ -2446,7 +2393,6 @@ class OverstatsPlugin(Star):
             (['ow 更新'], self.ow_patch_notes),
             (['ow 省榜'], self.ow_rank_leaderboard),
             (['ow 绝活榜'], self.ow_hero_leaderboard),
-            (['ow 百科'], self.ow_hero_wiki),
             (['ow 对比'], self.ow_hero_compare),
             (['ow 猜猜'], self.ow_guess),
         ]
@@ -2481,11 +2427,6 @@ class OverstatsPlugin(Star):
             (['ow 管理 测试多图'], self.multi_image_test),
             (['ow 管理 测试多图2'], self.multi_image_test_by_url),
             (['ow 管理 测试单图'], self.single_image_test),
-            (['ow 开庭'], self.ow_court),
-            (['ow 是区吗'], self.ow_shiqu),
-            (['ow 是区吗结果'], self.ow_shiqu_result),
-            (['ow 开庭结果'], self.ow_court_result),
-            (['ow 检测'], self.ow_ai_test),
             (['ow 群 配置'], self.group_config_cmd),
             (['ow 群 适配开'], self.full_adapt_enable),
             (['ow 群 适配精确'], self.full_adapt_enable_direct),
@@ -2565,7 +2506,7 @@ class OverstatsPlugin(Star):
         # 关键：文本本身就是某个已注册指令名/别称时（如「今日总结」），禁止走无空格派发。
         # 否则会被更短的别称抢占（「今日」+ 后缀「总结」），把指令名后半截当作战网ID参数，
         # 导致已绑定用户也被提示"请输入战网ID"——「ow 今日/ow 昨日/ow 本周/ow 单局/
-        # ow 是区吗结果」等"长指令名以短别称为前缀"的指令会全部失效。
+        # 长指令名以短名称为前缀」的指令会全部失效。
         # 此处返回 False，交由原生 @filter.command 或分词派发处理（参数为空 → 正常回落绑定账号）。
         if t in cmd_map:
             return False, []
@@ -2838,7 +2779,7 @@ class OverstatsPlugin(Star):
                     yield result
                 event.stop_event()
                 return
-        # 无空格指令派发：指令名与参数未用空格分隔时也能正确识别（如 /ow 是区吗OXO#52252）
+        # 无空格指令派发：指令名与参数未用空格分隔时也能正确识别（如 /ow绑定OXO#52252）
         dispatched, results = await self._try_dispatch_no_space(event, msg)
         if dispatched:
             for r in results:
@@ -2953,7 +2894,7 @@ class OverstatsPlugin(Star):
                 yield r
             event.stop_event()
             return
-        # 无空格指令派发：指令名与参数未用空格分隔时也能正确识别（如 /ow 是区吗OXO#52252）
+        # 无空格指令派发：指令名与参数未用空格分隔时也能正确识别（如 /ow绑定OXO#52252）
         dispatched, results = await self._try_dispatch_no_space(event, cmd_text)
         if dispatched:
             for r in results:
@@ -3022,9 +2963,8 @@ class OverstatsPlugin(Star):
 🔹 **对局与玩家：** /ow 数据 [战网ID/模式] · /ow 对局 [战网ID] · /ow 单局 [序号] · /ow 同玩 ID1 ID2 · /ow 段位
 🔹 **强度与图表：** /ow 快速强度 · /ow 竞技强度 · /ow 快速云图 · /ow 竞技云图 · /ow 分布
 🔹 **排行榜：** /ow 省榜 省份 位置 · /ow 绝活榜 省份 英雄
-🔹 **英雄资料：** /ow 威能 英雄名 · /ow 英雄 英雄名 · /ow 百科 英雄名 · /ow 对比 玩家1 玩家2 · /ow 猜猜
+🔹 **英雄资料：** /ow 威能 英雄名 · /ow 英雄 英雄名 · /ow 对比 玩家1 玩家2 · /ow 猜猜
 🔹 **资讯：** /ow 商店 · /ow 皮肤 关键词 · /ow 赛事 · /ow 活动 · /ow 更新 latest/small/big · /ow banpick · /ow mappick
-🔹 **AI 趣味：** /ow 是区吗 [战网ID] [局数] · /ow 是区吗结果 · /ow 开庭 · /ow 开庭结果 · /ow 检测
 🔹 **群配置（群主/管理员）：** /ow 群 配置 · /ow 群 适配开 [昵称] · /ow 群 适配精确 · /ow 群 适配关
 🔹 **管理员：** /ow 管理 菜单（部署、运维、维护、封禁全部入口）
 """
@@ -3120,10 +3060,9 @@ class OverstatsPlugin(Star):
 🗺️ ➤ <qqbot-cmd-input text="ow 快速云图 " show="快速云图" reference="false" /> ➤ <qqbot-cmd-input text="ow 竞技云图 " show="竞技云图" reference="false" /> ➤ <qqbot-cmd-input text="ow 段位 " show="段位" reference="false" />
 🏆 ➤ <qqbot-cmd-input text="ow 省榜 " show="省榜" reference="false" />省份 位置 ➤ <qqbot-cmd-input text="ow 绝活榜 " show="绝活榜" reference="false" />省份 英雄 开放
 ⚔️ ➤ <qqbot-cmd-input text="ow 威能 " show="威能" reference="false" />英雄名 ➤ <qqbot-cmd-input text="ow 英雄 " show="英雄" reference="false" />英雄名 快速/竞技 段位 ➤ <qqbot-cmd-input text="ow banpick " show="banpick" reference="false" />可选 快速/竞技 段位 ➤ <qqbot-cmd-input text="ow mappick " show="mappick" reference="false" />
-📚 ➤ <qqbot-cmd-input text="ow 百科 " show="百科" reference="false" />英雄名 可选问题 ➤ <qqbot-cmd-input text="ow 对比 " show="对比" reference="false" />玩家1 玩家2 可选英雄/模式/赛季 ➤ <qqbot-cmd-input text="ow 猜猜 " show="猜猜" reference="false" />可选题型
+📚 ➤ <qqbot-cmd-input text="ow 对比 " show="对比" reference="false" />玩家1 玩家2 可选英雄/模式/赛季 ➤ <qqbot-cmd-input text="ow 猜猜 " show="猜猜" reference="false" />可选题型
 🌍 ➤ <qqbot-cmd-input text="ow 同玩 " show="同玩" reference="false" />ID1 ID2 ➤ <qqbot-cmd-input text="ow 商店 " show="商店" reference="false" /> ➤ <qqbot-cmd-input text="ow 皮肤 " show="皮肤" reference="false" /> ➤ <qqbot-cmd-input text="ow 赛事 " show="赛事" reference="false" /> ➤ <qqbot-cmd-input text="ow 活动 " show="活动" reference="false" />
 📰 ➤ <qqbot-cmd-input text="ow 更新 " show="更新" reference="false" />latest/small/big
-🧪 ➤ <qqbot-cmd-input text="ow 是区吗 " show="是区吗" reference="false" />战网ID ➤ <qqbot-cmd-input text="ow 是区吗结果 " show="是区吗结果" reference="false" /> ➤ <qqbot-cmd-input text="ow 开庭 " show="开庭" reference="false" />
 🎁 ➤ 段位关键词：青铜/白银/黄金/白金/钻石/大师/宗师/英杰
 💡 大部分指令都可以带 战网id 参数，查询对应的数据，无需重新绑定
 💡 发送 <qqbot-cmd-input text="ow 全部 " show="全部" reference="false" /> 可查看完整指令清单，<qqbot-cmd-input text="ow 管理 菜单 " show="管理菜单" reference="false" /> 可查看管理员指令。
@@ -3139,7 +3078,7 @@ class OverstatsPlugin(Star):
         群聊回复 msg_id 过期会导致图片投递失败，但图片已在本地生成并缓存；用户稍后 @机器人
         发送「获取图片」即可取回此前因超时未送达的**最近一张**图片。
         注意：发送成功的图片会被立即删除（见 _discard_sent_images），因此缓存里实际只留存
-        发送失败的图片；「是区吗」判定书例外（要供「是区吗结果」反复复用），仍保留 24 小时。
+        发送失败的图片，「获取图片」可补发。
         补发只读已存文件（_send_cached_image_result），不重复落盘、不重复登记索引，
         故不会因反复补发把同一图片追加进索引、占满每用户配额。
         """
@@ -3278,11 +3217,6 @@ class OverstatsPlugin(Star):
         async for r in self._run_with_cmd_slot(event, lambda: features_info.ow_hero_leaderboard(self, event, province, hero, arg3)):
             yield r
 
-    @ow_root.command('百科')
-    async def ow_hero_wiki(self, event: AstrMessageEvent, arg1: str = '', arg2: str = '', arg3: str = ''):
-        """查看英雄百科概览卡；追加问题则生成英雄问答卡。"""
-        async for r in self._run_with_cmd_slot(event, lambda: features_wiki.ow_hero_wiki(self, event, arg1, arg2, arg3)):
-            yield r
 
     @ow_root.command('对比')
     async def ow_hero_compare(self, event: AstrMessageEvent, arg1: str = '', arg2: str = '', arg3: str = '', arg4: str = '', arg5: str = ''):
@@ -3348,59 +3282,10 @@ class OverstatsPlugin(Star):
         async for r in self._run_with_cmd_slot(event, lambda: features_info.ow_patch_notes(self, event, kind)):
             yield r
 
-    @ow_root.command('开庭')
-    async def ow_court(self, event: AstrMessageEvent, arg1: str = '', arg2: str = ''):
-        """OW 开庭：AI 对单局数据进行电竞法庭风格分析（测试阶段，仅白名单/管理员可用）。"""
-        async for r in self._run_with_cmd_slot(event, lambda: features_court.ow_court(self, event, arg1, arg2), heavy=True):
-            yield r
 
-    @ow_root.command('是区吗')
-    async def ow_shiqu(self, event: AstrMessageEvent, arg1: str = '', arg2: str = '', arg3: str = ''):
-        """OW 是区吗：展示上次判定结果。5 分钟内再次发送确认后开启新查询（分级 CD）。可加局数 1~25。"""
-        async for r in self._run_with_cmd_slot(event, lambda: features_court.ow_shiqu(self, event, arg1, arg2, arg3), heavy=True):
-            yield r
 
-    @ow_root.command('是区吗结果')
-    async def ow_shiqu_result(self, event: AstrMessageEvent):
-        """OW 是区吗结果：返回上次生成的判定书图片。
 
-        不走并发控制（属 use_db=True 快速读取，不触发 LLM 扇出），与「获取图片」一致——
-        不占全局槽位、超限也不拒绝。
-        但仍写入后端地址上下文：特权独立地址开启时，取图与生成落在同一后端节点。
-        """
-        _token = _ACTIVE_BACKEND_URL.set(self._active_backend_url_for(self._is_privileged(event)))
-        try:
-            async for r in features_court.ow_shiqu_result(self, event):
-                yield r
-        finally:
-            try:
-                _ACTIVE_BACKEND_URL.reset(_token)
-            except ValueError:
-                pass
 
-    @ow_root.command('开庭结果')
-    async def ow_court_result(self, event: AstrMessageEvent):
-        """OW 开庭结果：返回上次开庭审理的判决书图片。
-
-        不走并发控制（属 use_db=True 快速读取，不触发 LLM 扇出），与「获取图片」一致——
-        不占全局槽位、超限也不拒绝。
-        但仍写入后端地址上下文：特权独立地址开启时，取图与生成落在同一后端节点。
-        """
-        _token = _ACTIVE_BACKEND_URL.set(self._active_backend_url_for(self._is_privileged(event)))
-        try:
-            async for r in features_court.ow_court_result(self, event):
-                yield r
-        finally:
-            try:
-                _ACTIVE_BACKEND_URL.reset(_token)
-            except ValueError:
-                pass
-
-    @ow_root.command('检测')
-    async def ow_ai_test(self, event: AstrMessageEvent):
-        """测试是区吗 LLM API 连通性。"""
-        async for r in features_court.ow_ai_test(self, event):
-            yield r
 
     @filter.permission_type(filter.PermissionType.ADMIN)
     @ow_admin.command('维护')
@@ -3597,10 +3482,6 @@ class OverstatsPlugin(Star):
         ctx.register_web_api(f'/{P}/monitor/errors/stream', self._api_monitor_errors_stream, ['GET'], 'SSE 错误流')
         ctx.register_web_api(f'/{P}/monitor/backend/perf', self._api_monitor_backend_perf, ['GET'], '后端性能')
         ctx.register_web_api(f'/{P}/monitor/backend/upstream', self._api_monitor_backend_upstream, ['GET'], '上游统计')
-        ctx.register_web_api(f'/{P}/monitor/shiqu/calls', self._api_monitor_shiqu_calls, ['GET'], '是区吗调用日志')
-        ctx.register_web_api(f'/{P}/monitor/shiqu/detail', self._api_monitor_shiqu_detail, ['GET'], '是区吗调用详情')
-        ctx.register_web_api(f'/{P}/monitor/court/calls', self._api_monitor_court_calls, ['GET'], '开庭调用日志')
-        ctx.register_web_api(f'/{P}/monitor/court/detail', self._api_monitor_court_detail, ['GET'], '开庭调用详情')
         ctx.register_web_api(f'/{P}/monitor/rate_limit', self._api_monitor_rate_limit, ['GET'], '限流统计')
         ctx.register_web_api(f'/{P}/monitor/clear', self._api_monitor_clear, ['POST'], '清空统计')
 
@@ -3740,77 +3621,6 @@ class OverstatsPlugin(Star):
             pass
         return json_response({'deleted': deleted, 'message': f'已清空 {deleted} 条记录'})
 
-    async def _api_monitor_shiqu_calls(self):
-        """GET /monitor/shiqu/calls?limit=30&offset=0&target_id=&success=&search=
 
-        读取后端 shiqu_llm.sqlite3（位于 sqlite_db_path 父目录），不再使用本地 JSONL。
-        """
-        limit = request.query.get('limit', 30, type=int)
-        offset = request.query.get('offset', 0, type=int)
-        target_id = request.query.get('target_id', '', type=str)
-        success_str = request.query.get('success', '')
-        search = request.query.get('search', '', type=str)
-        success = None
-        if success_str.lower() in ('true', '1', 'yes'):
-            success = True
-        elif success_str.lower() in ('false', '0', 'no'):
-            success = False
-        # 后端 shiqu_llm.sqlite3 仅支持按 target_id 精确匹配；search 作为 target_id 模糊前缀使用
-        reader = ShiquSqliteReader(self.config.get('sqlite_db_path', '') or '')
-        loop = asyncio.get_event_loop()
-        if search and not target_id:
-            target_id = search
-        result = await loop.run_in_executor(None, reader.query, limit, offset, target_id, success)
-        return json_response(result)
 
-    async def _api_monitor_shiqu_detail(self):
-        """GET /monitor/shiqu/detail?id=<record_id>
 
-        按需读取单条完整记录（含 prompt / raw_response），用于点击表格时的详情面板。
-        列表接口不携带大字段，避免常驻内存与重复传输。
-        """
-        record_id = request.query.get('id', 0, type=int)
-        reader = ShiquSqliteReader(self.config.get('sqlite_db_path', '') or '')
-        loop = asyncio.get_event_loop()
-        record = await loop.run_in_executor(None, reader.get_by_id, record_id)
-        if not record:
-            return json_response({"available": False, "record": None})
-        return json_response({"available": True, "record": record})
-
-    async def _api_monitor_court_calls(self):
-        """GET /monitor/court/calls?limit=30&offset=0&target_id=&success=&search=
-
-        读取后端 shiqu_llm.sqlite3 的 court_llm_result 表，列表仅返回精简列，
-        大字段 prompt / raw_response 不随列表返回（按需经 detail 接口拉取）。
-        """
-        limit = request.query.get('limit', 30, type=int)
-        offset = request.query.get('offset', 0, type=int)
-        target_id = request.query.get('target_id', '', type=str)
-        success_str = request.query.get('success', '')
-        search = request.query.get('search', '', type=str)
-        success = None
-        if success_str.lower() in ('true', '1', 'yes'):
-            success = True
-        elif success_str.lower() in ('false', '0', 'no'):
-            success = False
-        # 后端 court_llm_result 仅支持按 target_id 精确匹配；search 作为 target_id 模糊前缀使用
-        reader = CourtSqliteReader(self.config.get('sqlite_db_path', '') or '')
-        loop = asyncio.get_event_loop()
-        if search and not target_id:
-            target_id = search
-        result = await loop.run_in_executor(None, reader.query, limit, offset, target_id, success)
-        return json_response(result)
-
-    async def _api_monitor_court_detail(self):
-        """GET /monitor/court/detail?id=<record_id>
-
-        按需读取单条完整记录（含 prompt / raw_response 纯文本判决书），用于点击表格时的详情面板。
-        列表接口不携带大字段，避免常驻内存与重复传输。
-        """
-        record_id = request.query.get('id', 0, type=int)
-        reader = CourtSqliteReader(self.config.get('sqlite_db_path', '') or '')
-        loop = asyncio.get_event_loop()
-        record = await loop.run_in_executor(None, reader.get_by_id, record_id)
-        if not record:
-            return json_response({"available": False, "record": None})
-        return json_response({"available": True, "record": record})

@@ -25,7 +25,7 @@
       "overstats_api_url_2": {
         "description": "Overstats API 地址 2（manual 模式可选）",
         "type": "string",
-        "hint": "独立链接模式下的第二个后端地址，例如：http://127.0.0.1:18081/api/v2。留空表示未配置。可用于把「是区吗」等高成本指令分流到独立后端节点。",
+        "hint": "独立链接模式下的第二个后端地址，例如：http://127.0.0.1:18081/api/v2。留空表示未配置。",
         "default": ""
       },
       "overstats_api_url_3": {
@@ -58,7 +58,7 @@
       "cmd_concurrency": {
         "description": "指令并发控制",
         "type": "text",
-        "hint": "JSON 格式：{\"enabled\":总开关true开false关,\"per_user_max\":单用户并发上限（轻/重合并计算）,\"light_max\":轻指令全局并发容量,\"heavy_max\":重指令全局并发容量}。三个容量字段 0 均表示不限制。默认 {\"enabled\":true,\"per_user_max\":2,\"light_max\":0,\"heavy_max\":10}。轻指令默认不限、无限直连后端（由后端自行调度）；重指令（仅「是区吗/开庭」）超出 heavy_max 直接拒绝并返回文案，不排队；轻/重两个全局池相互独立。enabled=false 时所有人不受单用户上限约束，但全局容量仍生效。修改后自动生效，无需重启。",
+        "hint": "JSON 格式：{\"enabled\":总开关true开false关,\"per_user_max\":单用户并发上限,\"light_max\":轻指令全局并发容量,\"heavy_max\":重指令全局并发容量}。三个容量字段 0 均表示不限制。默认 {\"enabled\":true,\"per_user_max\":2,\"light_max\":0,\"heavy_max\":10}。轻指令默认不限、无限直连后端（由后端自行调度）；重指令池当前没有指令使用，超出 heavy_max 直接拒绝并返回文案，不排队。修改后自动生效，无需重启。",
         "default": "{\"enabled\":true,\"per_user_max\":2,\"light_max\":0,\"heavy_max\":10}"
       },
       "backend_log_extra_file": {
@@ -274,19 +274,19 @@
       "存储": {
         "type": "object",
         "description": "存储",
-        "hint": "性能监控与「是区吗」记录使用的数据库；auto 模式下同时决定后端数据库位置",
+        "hint": "性能监控与调用记录使用的数据库；auto 模式下同时决定后端数据库位置",
         "items": {
           "sqlite_db_path": {
-            "description": "SQLite 数据库路径（是区吗/开庭日志 & 性能监控用）",
+            "description": "SQLite 数据库路径（性能监控与调用记录用）",
             "type": "string",
-            "hint": "留空则不启用。填写 Overstats 后端 match_stats.sqlite3 的完整路径（通常为 Overstats/src/db/match_stats.sqlite3）。「是区吗」与「开庭」将读取该路径同目录下的 shiqu_llm.sqlite3，用于调用日志与判决书查询；同级目录下的 request_metrics.sqlite3 将被自动用于监控面板的后端性能展示。",
+            "hint": "性能监控与调用记录使用的数据库；auto 模式下同时决定后端数据库位置",
             "obvious_hint": true,
             "default": ""
           },
           "enable_database_write": {
             "description": "数据库写入",
             "type": "bool",
-            "hint": "auto 模式下生效。开启后后端会将比赛记录、请求指标等写入 SQLite 数据库，用于历史查询和性能统计。默认开启。",
+            "hint": "留空则不启用。填写 Overstats 后端 match_stats.sqlite3 的完整路径（通常为 Overstats/src/db/match_stats.sqlite3）；同级目录下的 request_metrics.sqlite3 将被自动用于监控面板的后端性能展示。",
             "default": true
           }
         },
@@ -297,30 +297,13 @@
   "高级": {
     "type": "object",
     "description": "高级",
-    "hint": "多后端分流仅 manual 生效；是区吗/锐评/代理相关项仅 auto 生效",
+    "hint": "多后端分流仅 manual 生效；锐评与代理相关项仅 auto 生效",
     "items": {
       "多后端与白名单": {
         "type": "object",
         "description": "多后端与白名单",
         "hint": "按人群把请求分流到不同后端，仅 manual 模式生效",
         "items": {
-          "shiqu_dedicated_address_enabled": {
-            "description": "是区吗走专属后端地址",
-            "type": "bool",
-            "hint": "开启后，所有「是区吗」指令（含「是区吗结果」取图）只发往下方指定的专属地址，其余指令仍走主地址。用于把高成本的 AI 判定隔离到独立后端节点，避免拖慢其他功能。仅 manual（独立链接）模式生效。",
-            "default": false
-          },
-          "shiqu_dedicated_address": {
-            "description": "是区吗专属地址选择",
-            "type": "string",
-            "hint": "指定「是区吗」发往哪个地址：second=第二个地址，third=第三个地址，main=主地址。仅当上方开关开启时生效；所选地址留空则自动回退主地址。",
-            "default": "second",
-            "options": [
-              "second",
-              "third",
-              "main"
-            ]
-          },
           "privileged_backend_enabled": {
             "description": "特权独立后端地址开关",
             "type": "bool",
@@ -330,7 +313,7 @@
           "privileged_backend_url": {
             "description": "特权独立后端地址",
             "type": "string",
-            "hint": "例如：http://127.0.0.1:18083/api/v2。留空则回退主地址。「是区吗结果/开庭结果」等取图请求同样走该地址，保证读写落在同一节点。",
+            "hint": "例如：http://127.0.0.1:18083/api/v2。留空则回退主地址；取图请求同样走该地址，保证读写落在同一节点。",
             "default": ""
           },
           "group_whitelist": {
@@ -352,55 +335,6 @@
             "hint": "维护模式下白名单内的个人可正常使用所有功能，跳过权限拦截。注意：QQ官方机器人需填写个人openid（而非QQ号），其他平台填用户ID。",
             "obvious_hint": true,
             "default": []
-          }
-        }
-      },
-      "是区吗与开庭": {
-        "type": "object",
-        "description": "是区吗与开庭",
-        "hint": "AI 判定用的模型与冷却策略",
-        "items": {
-          "shiqu_cd_map": {
-            "description": "是区吗分级配置（JSON）",
-            "type": "text",
-            "hint": "JSON 格式：{\"normal\":普通CD秒,\"whitelist\":白名单CD秒,\"admin\":管理员CD秒,\"match_count\":抓取场数,\"normal_enabled\":普通用户开关true 开启 / false 关闭。12场输入token大概1.9w，30场输入token大概3.3w}。默认 {\"normal\":14400,\"whitelist\":1800,\"admin\":0,\"match_count\":12,\"normal_enabled\":false}。",
-            "default": "{\"normal\":14400,\"whitelist\":1800,\"admin\":0,\"match_count\":12,\"normal_enabled\":false}"
-          },
-          "shiqu_llm_api_base": {
-            "description": "是区吗 LLM API Base URL",
-            "type": "string",
-            "hint": "OpenAI 兼容接口地址，例如 https://api.deepseek.com/v1。留空则回退使用 AstrBot 内置 LLM。仅在 auto 部署模式下会写入后端 config/shiqu_config.py，手动部署后端需自行配置。",
-            "default": ""
-          },
-          "shiqu_llm_api_key": {
-            "description": "是区吗 LLM API Key",
-            "type": "string",
-            "hint": "对应 API Base URL 的密钥。仅在 auto 部署模式下会写入后端 config/shiqu_config.py，手动部署后端需自行配置。",
-            "default": ""
-          },
-          "shiqu_llm_model": {
-            "description": "是区吗 LLM 模型名",
-            "type": "string",
-            "hint": "例如 deepseek-ai/DeepSeek-V3.2。仅在 auto 部署模式下会写入后端 config/shiqu_config.py，手动部署后端需自行配置。",
-            "default": ""
-          },
-          "shiqu_llm_stream": {
-            "description": "是区吗 LLM 流式传输",
-            "type": "bool",
-            "hint": "开启后使用 SSE 流式接收 LLM 响应，降低超时风险。仅在 auto 部署模式下会写入后端 config/shiqu_config.py。",
-            "default": true
-          },
-          "shiqu_llm_timeout_seconds": {
-            "description": "是区吗 LLM 单次请求超时（秒）",
-            "type": "int",
-            "hint": "判定书 Prompt 较长，默认 300（5 分钟）。该配置将在 auto 部署时下发到后端 config/shiqu_config.py。",
-            "default": 300
-          },
-          "shiqu_llm_retry": {
-            "description": "是区吗 LLM 失败重试次数",
-            "type": "int",
-            "hint": "0 = 仅调用 1 次（不重试）；N = 初始 1 次 + 失败重试 N 次。默认 0。该配置将在 auto 部署时下发到后端 config/shiqu_config.py。",
-            "default": 0
           }
         }
       },
@@ -454,7 +388,7 @@
           "ai_review_reset_hour": {
             "description": "AI 锐评每日重置时刻",
             "type": "int",
-            "hint": "「单局详细」：每日计数在本地时间该整点重置（0-23），默认 4（凌晨 4:00），与「是区吗」功能保持一致。",
+            "hint": "「单局详细」：每日计数在本地时间该整点重置（0-23），默认 4（凌晨 4:00）。",
             "default": 4
           },
           "ai_review_daily_limit": {

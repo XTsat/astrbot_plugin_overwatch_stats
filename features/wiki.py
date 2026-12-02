@@ -1,50 +1,8 @@
-"""英雄资料类指令逻辑：英雄百科（维基概览 / 问答）、英雄对比。"""
+"""英雄资料类指令逻辑：英雄对比。"""
 import logging
 from astrbot.api.event import AstrMessageEvent
 
 logger = logging.getLogger("astrbot")
-
-
-async def ow_hero_wiki(plugin, event: AstrMessageEvent, arg1: str = '', arg2: str = '', arg3: str = ''):
-    """英雄百科：只给英雄名出概览卡，追加问题则出问答卡。"""
-    hero = (arg1 or '').strip()
-    if not hero:
-        _gate = await plugin._maintenance_gate(event)
-        if _gate:
-            yield _gate
-            return
-        yield plugin._plain_error_result(
-            event,
-            '❌ 请输入英雄名称，如：ow 百科 安娜\n'
-            '追问英雄细节可附加问题，如：ow 百科 安娜 她的威能有哪些',
-        )
-        return
-    # 问题最多取两段：后端按「有 question 即问答模式」分流，不做其它语义解析
-    question = ' '.join(x for x in ((arg2 or '').strip(), (arg3 or '').strip()) if x)
-    payload = {'hero': hero}
-    if question:
-        payload['question'] = question
-    kind = '英雄问答' if question else '英雄概览'
-    status_text, prompt_token, _maintenance_stop = await plugin._prepare_business_status_prompt(
-        event, f'📖 正在生成【{hero}】的{kind}卡片，可用参数：英雄名 [问题]'
-    )
-    if status_text:
-        yield event.plain_result(status_text)
-    if _maintenance_stop:
-        return
-    success = False
-    err_code = ''
-    try:
-        img_bytes, error_data, err_code = await plugin._fetch_image('/ow-hero-wiki/image', payload)
-        if img_bytes:
-            success = True
-            async for r in plugin._send_image_result(event, img_bytes, 'ow 百科'):
-                yield r
-        else:
-            err_msg = error_data.get('message') if error_data else f'未能生成英雄【{hero}】的百科卡片。'
-            yield plugin._plain_error_result(event, f'❌ {err_msg}')
-    finally:
-        await plugin._finalize_business_status_prompt(prompt_token, success, cmd_name='ow 百科', error_code=err_code)
 
 
 async def ow_hero_compare(
