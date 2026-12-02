@@ -12,6 +12,7 @@
 - 配置名去掉 `【AUTO】` / `【MANUAL】` / `【单局详细】` 前缀，模式与功能限制改由分组说明承载。
 - 新增 `core/domain/config.py` 的 `flatten_config()`：初始化时把分组配置拍平成叶子 key，业务读取点无需改动。
 - 不做旧配置迁移：升级后 `deploy_mode`、API 地址、大神账号等需重新填写。
+- **更换插件图标**：`logo.png` 换成守望先锋官方圆形标志（深色圆角底 + 白色字形 + 橙色弧线），README 头部与 metadata 引用同一文件。
 - **重新整理 README**：按「功能 / 指令 / 配置 / 其它」四板块重排，去掉实现原理类描述；指令表补齐此前遗漏的 8 条指令并按权限标注，配置表补齐全部 64 项并与面板分组一一对应。
 - **元数据与署名归位**：`author` / `repo` 改为本仓库（`XTsat` / `XTsat/astrbot_plugin_overwatch_stats`），`name` 与仓库目录对齐为 `astrbot_plugin_overwatch_stats`，补齐 `display_name`（守望先锋国服数据查询）、`category`（game）、`tags`、`short_desc`；`astrbot_version` 与 `support_platforms` 未经逐版本实测，先不声明。
 - 插件标识改名牵连的引用一并更新：`@register` 名称与作者、监控面板 Web API 前缀改为跟随插件标识、前端调试用 mock 地址、部署子系统里写死的数据目录注释。
