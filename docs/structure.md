@@ -77,7 +77,7 @@ AstrBot 插件有两种主流架构风格，**新建项目时二选一，全程�
 astrbot_plugin_overwatch_stats/
 ├── main.py                  # Star 子类本体：全部 @filter.command 注册、事件监听、生命周期、消息派发
 ├── core/                    # 分层内核
-│   ├── domain/              #   纯策略与数据定义：并发策略、槽位、枚举、通知文案、图片缓存模型（无内部依赖）
+│   ├── domain/              #   纯策略与数据定义：并发策略、槽位、枚举、通知文案、图片缓存模型、配置拍平（无内部依赖）
 │   ├── service/             #   编排层：指令并发、图片缓存、对局英雄上下文、回复提示
 │   └── platform/            #   平台适配：astrbot 适配器、媒体 URL 服务、QQ URL 发图
 ├── features/                # 各功能 handler 实现（players / charts / summary / court / guess / wiki /

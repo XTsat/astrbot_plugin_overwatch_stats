@@ -52,6 +52,7 @@ Python **3.12+**（AstrBot ≥ v4.14.7 的运行要求）。依赖只进 `requir
 - `metadata.yaml` 的字段、`category` 市场分类、改动后的同步动作：见 [`docs/metadata.md`](docs/metadata.md)。
 - `_conf_schema.json` 的字段格式、分组与折叠、默认值：见 [`docs/config.md`](docs/config.md)。
 - **schema 是扁平字典**：顶层 key 即配置项 key，禁止 `fields`/`schemaVersion` 之类自造外壳——套错外壳 = 一个配置项都不生成，也不报错。
+- **本项目 schema 用 `object` 分组**：顶层四组 `基础` / `输出` / `数据` / `高级`（`数据`、`高级` 下各再分小节），只为 WebUI 面板可读；分组不是外壳，不要用 `fields` 之类的自造结构。插件初始化时由 `core/domain/config.py` 的 `flatten_config()` 拍平成叶子 key，业务代码一律 `self.config.get('<叶子 key>', 默认值)`——新增配置项只需放进对应分组，读取方式不变。
 - **用户数据只能落插件数据目录** `astrbot/data/plugin_data/<插件名>/`（`StarTools.get_data_dir()`）；**禁止写进插件自身目录**——更新/重装会覆盖插件目录，数据直接丢。
 - 新增或修改配置项必须**三处同步**：`_conf_schema.json` + 代码读取 + README 配置表。
 - 依赖新版才有的字段或能力（如 `views` 的 ChatUI target）时，必须在 `metadata.yaml` 的 `astrbot_version` 写下限——旧版对未知字段**静默忽略**，填了不生效且不报错。

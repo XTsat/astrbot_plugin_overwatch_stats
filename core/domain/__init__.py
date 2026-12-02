@@ -6,6 +6,7 @@
 - platform 负责「怎么发」：平台差异（QQ 官方 markdown / @ 消息链 / 被动回复）。
 """
 
+from .config import flatten_config
 from .enums import CommandClass, RejectReason, SlotOutcome
 from .image_cache import (
     DEFAULT_TTL,
@@ -37,6 +38,8 @@ from .concurrency_snapshot import ConcurrencySnapshot
 from .slot import SlotRejected, SlotRequest, SlotTicket
 
 __all__ = [
+    # config
+    "flatten_config",
     # enums
     "CommandClass", "RejectReason", "SlotOutcome",
     # slot

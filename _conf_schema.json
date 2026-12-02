@@ -1,429 +1,526 @@
 {
-  "deploy_mode": {
-    "description": "后端接入模式",
-    "type": "string",
-    "hint": "manual=独立链接模式（自行部署后端，填写下方 API 地址）；auto=一键托管模式（插件自动部署并管理后端生命周期）。切换后需重载插件生效。",
-    "obvious_hint": true,
-    "default": "manual",
-    "options": ["manual", "auto"]
+  "基础": {
+    "type": "object",
+    "description": "基础",
+    "hint": "后端接入方式与指令行为，两种接入模式都适用",
+    "items": {
+      "deploy_mode": {
+        "description": "后端接入模式",
+        "type": "string",
+        "hint": "manual=独立链接模式（自行部署后端，填写下方 API 地址）；auto=一键托管模式（插件自动部署并管理后端生命周期）。切换后需重载插件生效。",
+        "obvious_hint": true,
+        "default": "manual",
+        "options": [
+          "manual",
+          "auto"
+        ]
+      },
+      "overstats_api_url": {
+        "description": "Overstats API 地址（manual 模式使用）",
+        "type": "string",
+        "hint": "独立链接模式下填写，例如：http://127.0.0.1:18080/api/v2。auto 模式下此项忽略，将自动使用本地托管地址。主地址：未开启专属地址分流时，所有指令均走此地址。",
+        "obvious_hint": true,
+        "default": "http://127.0.0.1:18080/api/v2"
+      },
+      "overstats_api_url_2": {
+        "description": "Overstats API 地址 2（manual 模式可选）",
+        "type": "string",
+        "hint": "独立链接模式下的第二个后端地址，例如：http://127.0.0.1:18081/api/v2。留空表示未配置。可用于把「是区吗」等高成本指令分流到独立后端节点。",
+        "default": ""
+      },
+      "overstats_api_url_3": {
+        "description": "Overstats API 地址 3（manual 模式可选）",
+        "type": "string",
+        "hint": "独立链接模式下的第三个后端地址，例如：http://127.0.0.1:18082/api/v2。留空表示未配置。",
+        "default": ""
+      },
+      "direct_message_handling_enabled": {
+        "description": "直接消息处理",
+        "type": "bool",
+        "hint": "开启后可识别直接发送的战网ID、单局数字，以及纯@时返回快速指南。兼容 QQ 官方机器人与普通机器人；群聊中必须真实@机器人才会响应，防止误触发。",
+        "obvious_hint": true,
+        "default": true
+      },
+      "unmatched_cmd_guide_enabled": {
+        "description": "未匹配指令返回快速指南",
+        "type": "bool",
+        "hint": "开启后，当用户发送了本插件无法识别的指令时，自动返回快速指南并在第一行提示「X 暂时未匹配到指令」。仅用户查询指令生效，管理/部署类指令不触发。默认关闭。",
+        "obvious_hint": true,
+        "default": false
+      },
+      "full_adaptation_nickname": {
+        "description": "全量适配昵称兜底",
+        "type": "string",
+        "hint": "全量消息适配功能的机器人昵称兜底值。当群内未通过 /全量适配开 昵称 指定昵称、且未能自动探测到机器人昵称时使用。@昵称模式：群聊中发送“@机器人昵称 指令”格式的纯文本消息即可触发对应指令。",
+        "obvious_hint": true,
+        "default": ""
+      },
+      "cmd_concurrency": {
+        "description": "指令并发控制",
+        "type": "text",
+        "hint": "JSON 格式：{\"enabled\":总开关true开false关,\"per_user_max\":单用户并发上限（轻/重合并计算）,\"light_max\":轻指令全局并发容量,\"heavy_max\":重指令全局并发容量}。三个容量字段 0 均表示不限制。默认 {\"enabled\":true,\"per_user_max\":2,\"light_max\":0,\"heavy_max\":10}。轻指令默认不限、无限直连后端（由后端自行调度）；重指令（仅「是区吗/开庭」）超出 heavy_max 直接拒绝并返回文案，不排队；轻/重两个全局池相互独立。enabled=false 时所有人不受单用户上限约束，但全局容量仍生效。修改后自动生效，无需重启。",
+        "default": "{\"enabled\":true,\"per_user_max\":2,\"light_max\":0,\"heavy_max\":10}"
+      },
+      "backend_log_extra_file": {
+        "description": "后端日志文件路径（/ow后端日志 输出该文件最后 10 行）",
+        "type": "string",
+        "hint": "manual（独立链接）模式下生效；auto 模式下 /ow后端日志 仍读取插件自带的持久化日志，此项不生效。填写后 /ow后端日志 会读取并输出该文件的最后 10 行，便于查看自建后端的日志。建议填写绝对路径（如 /root/overstats/backend.log 或 D:\\overstats\\backend.log）；相对路径按后端代码目录解析。留空则 /ow后端日志 提示到服务器查看日志。",
+        "default": ""
+      }
+    }
   },
-  "overstats_api_url": {
-    "description": "Overstats API 地址（manual 模式使用）",
-    "type": "string",
-    "hint": "独立链接模式下填写，例如：http://127.0.0.1:18080/api/v2。auto 模式下此项忽略，将自动使用本地托管地址。主地址：未开启专属地址分流时，所有指令均走此地址。",
-    "obvious_hint": true,
-    "default": "http://127.0.0.1:18080/api/v2"
+  "输出": {
+    "type": "object",
+    "description": "输出",
+    "hint": "图片生成与投递方式",
+    "items": {
+      "save_image_locally": {
+        "description": "图片是否保存本地后再发送",
+        "type": "bool",
+        "hint": "默认关闭。关闭后跳过本地落盘步骤，直接将图片 bytes 转为 base64 发送，减少磁盘 I/O。开启后将图片数据先保存到本地临时文件再发送。注意：关闭后可能略微增加内存占用。",
+        "obvious_hint": true,
+        "default": false
+      },
+      "image_url_upload_enabled": {
+        "description": "图片走 URL 直传（实验功能）",
+        "type": "bool",
+        "hint": "开启后，QQ 官方机器人发送图片时先把图片放到插件侧静态服务，再让 QQ 服务器按 URL 拉取转存，可突破 base64 直传的 5MB 限制并节省插件上行带宽。默认关闭；关闭时走 AstrBot 原生 base64 上传。开启前必须先配好下方「图片直传服务」的端口与公网地址，并放行防火墙。仅对 QQ 官方机器人生效，其他平台自动走原生链路。",
+        "obvious_hint": true,
+        "default": false
+      },
+      "media_url_server_host": {
+        "description": "图片直传服务监听地址",
+        "type": "string",
+        "hint": "插件侧静态图片服务的监听地址，供 QQ 服务器拉取图片用。0.0.0.0 表示所有网卡（公网必须如此），127.0.0.1 仅本机可访问（QQ 拉不到）。",
+        "default": "0.0.0.0"
+      },
+      "media_url_server_port": {
+        "description": "图片直传服务端口",
+        "type": "int",
+        "hint": "插件侧静态图片服务监听端口，需在防火墙/安全组放行（QQ 服务器要从公网访问它）。默认 18357。端口被占用时启动会失败并提示。",
+        "default": 18357
+      },
+      "media_public_base_url": {
+        "description": "图片直传服务公网地址",
+        "type": "string",
+        "hint": "形如 http://1.2.3.4:18357 或 https://img.example.com（不要带结尾斜杠）。留空则自动探测服务器出口公网 IP。QQ 服务器必须能访问该地址才能拉取图片，回环/内网地址不可用。",
+        "obvious_hint": true,
+        "default": ""
+      },
+      "media_url_ttl": {
+        "description": "图片直传链接有效期（秒）",
+        "type": "int",
+        "hint": "静态图片文件的保留时长，过期文件在下次发布时自动清理。QQ 侧拉取通常几秒内完成，默认 900 秒足够。",
+        "default": 900
+      }
+    }
   },
-  "overstats_api_url_2": {
-    "description": "Overstats API 地址 2（manual 模式可选）",
-    "type": "string",
-    "hint": "独立链接模式下的第二个后端地址，例如：http://127.0.0.1:18081/api/v2。留空表示未配置。可用于把「是区吗」等高成本指令分流到独立后端节点。",
-    "default": ""
-  },
-  "overstats_api_url_3": {
-    "description": "Overstats API 地址 3（manual 模式可选）",
-    "type": "string",
-    "hint": "独立链接模式下的第三个后端地址，例如：http://127.0.0.1:18082/api/v2。留空表示未配置。",
-    "default": ""
-  },
-  "shiqu_dedicated_address_enabled": {
-    "description": "是区吗走专属后端地址",
-    "type": "bool",
-    "hint": "开启后，所有「是区吗」指令（含「是区吗结果」取图）只发往下方指定的专属地址，其余指令仍走主地址。用于把高成本的 AI 判定隔离到独立后端节点，避免拖慢其他功能。仅 manual（独立链接）模式生效。",
-    "default": false
-  },
-  "shiqu_dedicated_address": {
-    "description": "是区吗专属地址选择",
-    "type": "string",
-    "hint": "指定「是区吗」发往哪个地址：second=第二个地址，third=第三个地址，main=主地址。仅当上方开关开启时生效；所选地址留空则自动回退主地址。",
-    "default": "second",
-    "options": ["second", "third", "main"]
-  },
-  "cmd_concurrency": {
-    "description": "指令并发控制",
-    "type": "text",
-    "hint": "JSON 格式：{\"enabled\":总开关true开false关,\"per_user_max\":单用户并发上限（轻/重合并计算）,\"light_max\":轻指令全局并发容量,\"heavy_max\":重指令全局并发容量}。三个容量字段 0 均表示不限制。默认 {\"enabled\":true,\"per_user_max\":2,\"light_max\":0,\"heavy_max\":10}。轻指令默认不限、无限直连后端（由后端自行调度）；重指令（仅「是区吗/开庭」）超出 heavy_max 直接拒绝并返回文案，不排队；轻/重两个全局池相互独立。enabled=false 时所有人不受单用户上限约束，但全局容量仍生效。修改后自动生效，无需重启。",
-    "default": "{\"enabled\":true,\"per_user_max\":2,\"light_max\":0,\"heavy_max\":10}"
-  },
-  "privileged_backend_enabled": {
-    "description": "特权独立后端地址开关",
-    "type": "bool",
-    "hint": "开启后，白名单群/个人与 AstrBot 管理员的指令发往下方独立后端地址，与普通用户流量隔离（仅 manual 独立链接模式生效；auto 模式只有一个本地托管后端，自动忽略）。",
-    "default": false
-  },
-  "privileged_backend_url": {
-    "description": "特权独立后端地址",
-    "type": "string",
-    "hint": "例如：http://127.0.0.1:18083/api/v2。留空则回退主地址。「是区吗结果/开庭结果」等取图请求同样走该地址，保证读写落在同一节点。",
-    "default": ""
-  },
-  "direct_message_handling_enabled": {
-    "description": "直接消息处理",
-    "type": "bool",
-    "hint": "开启后可识别直接发送的战网ID、单局数字，以及纯@时返回快速指南。兼容 QQ 官方机器人与普通机器人；群聊中必须真实@机器人才会响应，防止误触发。",
-    "obvious_hint": true,
-    "default": true
-  },
-  "unmatched_cmd_guide_enabled": {
-    "description": "未匹配指令返回快速指南",
-    "type": "bool",
-    "hint": "开启后，当用户发送了本插件无法识别的指令时，自动返回快速指南并在第一行提示「X 暂时未匹配到指令」。仅用户查询指令生效，管理/部署类指令不触发。默认关闭。",
-    "obvious_hint": true,
-    "default": false
-  },
-  "full_adaptation_nickname": {
-    "description": "全量适配昵称兜底",
-    "type": "string",
-    "hint": "全量消息适配功能的机器人昵称兜底值。当群内未通过 /全量适配开 昵称 指定昵称、且未能自动探测到机器人昵称时使用。@昵称模式：群聊中发送\u201c@机器人昵称 指令\u201d格式的纯文本消息即可触发对应指令。",
-    "obvious_hint": true,
-    "default": ""
-  },
-  "save_image_locally": {
-    "description": "图片是否保存本地后再发送",
-    "type": "bool",
-    "hint": "默认关闭。关闭后跳过本地落盘步骤，直接将图片 bytes 转为 base64 发送，减少磁盘 I/O。开启后将图片数据先保存到本地临时文件再发送。注意：关闭后可能略微增加内存占用。",
-    "obvious_hint": true,
-    "default": false
-  },
-  "image_url_upload_enabled": {
-    "description": "图片走 URL 直传（实验功能）",
-    "type": "bool",
-    "hint": "开启后，QQ 官方机器人发送图片时先把图片放到插件侧静态服务，再让 QQ 服务器按 URL 拉取转存，可突破 base64 直传的 5MB 限制并节省插件上行带宽。默认关闭；关闭时走 AstrBot 原生 base64 上传。开启前必须先配好下方「图片直传服务」的端口与公网地址，并放行防火墙。仅对 QQ 官方机器人生效，其他平台自动走原生链路。",
-    "obvious_hint": true,
-    "default": false
-  },
-  "media_url_server_host": {
-    "description": "图片直传服务监听地址",
-    "type": "string",
-    "hint": "插件侧静态图片服务的监听地址，供 QQ 服务器拉取图片用。0.0.0.0 表示所有网卡（公网必须如此），127.0.0.1 仅本机可访问（QQ 拉不到）。",
-    "default": "0.0.0.0"
-  },
-  "media_url_server_port": {
-    "description": "图片直传服务端口",
-    "type": "int",
-    "hint": "插件侧静态图片服务监听端口，需在防火墙/安全组放行（QQ 服务器要从公网访问它）。默认 18357。端口被占用时启动会失败并提示。",
-    "default": 18357
-  },
-  "media_public_base_url": {
-    "description": "图片直传服务公网地址",
-    "type": "string",
-    "hint": "形如 http://1.2.3.4:18357 或 https://img.example.com（不要带结尾斜杠）。留空则自动探测服务器出口公网 IP。QQ 服务器必须能访问该地址才能拉取图片，回环/内网地址不可用。",
-    "obvious_hint": true,
-    "default": ""
-  },
-  "media_url_ttl": {
-    "description": "图片直传链接有效期（秒）",
-    "type": "int",
-    "hint": "静态图片文件的保留时长，过期文件在下次发布时自动清理。QQ 侧拉取通常几秒内完成，默认 900 秒足够。",
-    "default": 900
-  },
-  "shiqu_cd_map": {
-    "description": "是区吗分级配置（JSON）",
-    "type": "text",
-    "hint": "JSON 格式：{\"normal\":普通CD秒,\"whitelist\":白名单CD秒,\"admin\":管理员CD秒,\"match_count\":抓取场数,\"normal_enabled\":普通用户开关true 开启 / false 关闭。12场输入token大概1.9w，30场输入token大概3.3w}。默认 {\"normal\":14400,\"whitelist\":1800,\"admin\":0,\"match_count\":12,\"normal_enabled\":false}。",
-    "default": "{\"normal\":14400,\"whitelist\":1800,\"admin\":0,\"match_count\":12,\"normal_enabled\":false}"
-  },
-  "group_whitelist": {
-    "description": "群白名单",
-    "type": "list",
-    "items": {"type": "string"},
-    "hint": "维护模式下白名单内的群可正常使用所有功能，跳过权限拦截。注意：QQ官方机器人需填写群openid（而非群号），其他平台填对应群ID。",
-    "obvious_hint": true,
-    "default": []
-  },
-  "user_whitelist": {
-    "description": "个人白名单",
-    "type": "list",
-    "items": {"type": "string"},
-    "hint": "维护模式下白名单内的个人可正常使用所有功能，跳过权限拦截。注意：QQ官方机器人需填写个人openid（而非QQ号），其他平台填用户ID。",
-    "obvious_hint": true,
-    "default": []
-  },
-  "github_proxy_enabled": {
-    "description": "是否启用 GitHub 加速",
-    "type": "bool",
-    "hint": "默认关闭。当 Git 克隆出现 RPC 失败、HTTP/2 流错误或 early EOF 等网络报错时，会自动启用加速代理重试（无论此开关是否开启）。开启后首次克隆即使用代理。一般无需手动开启，除非你的网络环境无法直连 GitHub。",
-    "obvious_hint": true,
-    "default": false
-  },
-  "github_proxy_custom": {
-    "description": "自定义 GitHub 加速地址",
-    "type": "string",
-    "hint": "可选。填写后加速重试时优先使用此地址（优先级高于主/备地址）。留空则使用主/备地址。例如：https://mirror.ghproxy.com/ 。",
-    "default": ""
-  },
-  "github_proxy_primary": {
-    "description": "GitHub 主加速地址",
-    "type": "string",
-    "hint": "GitHub 加速代理的主地址，默认 https://gh.llkk.cc/ 。当网络错误自动重试时优先使用此地址。",
-    "default": "https://gh.llkk.cc/"
-  },
-  "github_proxy_fallback": {
-    "description": "GitHub 备加速地址",
-    "type": "string",
-    "hint": "GitHub 加速代理的备用地址，默认 https://gh-proxy.com/ 。当主加速地址失败时自动切换至此地址。",
-    "default": "https://gh-proxy.com/"
-  },
-  "sqlite_db_path": {
-    "description": "SQLite 数据库路径（是区吗/开庭日志 & 性能监控用）",
-    "type": "string",
-    "hint": "留空则不启用。填写 Overstats 后端 match_stats.sqlite3 的完整路径（通常为 Overstats/src/db/match_stats.sqlite3）。「是区吗」与「开庭」将读取该路径同目录下的 shiqu_llm.sqlite3，用于调用日志与判决书查询；同级目录下的 request_metrics.sqlite3 将被自动用于监控面板的后端性能展示。",
-    "obvious_hint": true,
-    "default": ""
-  },
-  "backend_log_extra_file": {
-    "description": "【MANUAL】后端日志文件路径（/ow后端日志 输出该文件最后 10 行）",
-    "type": "string",
-    "hint": "manual（独立链接）模式下生效；auto 模式下 /ow后端日志 仍读取插件自带的持久化日志，此项不生效。填写后 /ow后端日志 会读取并输出该文件的最后 10 行，便于查看自建后端的日志。建议填写绝对路径（如 /root/overstats/backend.log 或 D:\\overstats\\backend.log）；相对路径按后端代码目录解析。留空则 /ow后端日志 提示到服务器查看日志。",
-    "default": ""
-  },
-  "backend_repo_url": {
-    "description": "【AUTO】后端仓库地址",
-    "type": "string",
-    "hint": "auto 模式下用于 git clone/pull 的 Overstats 仓库地址，一般无需修改。",
-    "default": "https://github.com/Zzzzzzouhang/Overstats.git"
-  },
-  "backend_host": {
-    "description": "【AUTO】后端监听地址",
-    "type": "string",
-    "hint": "auto 模式下后端服务监听的地址。默认 127.0.0.1（仅本地访问）。如需外网访问可改为 0.0.0.0，并确保服务器防火墙开放对应端口。",
-    "default": "127.0.0.1"
-  },
-  "backend_port": {
-    "description": "【AUTO】后端监听端口",
-    "type": "int",
-    "hint": "auto 模式下后端服务监听端口，默认 18081。如端口被占用可修改。",
-    "default": 18081
-  },
-  "auto_start_on_boot": {
-    "description": "【AUTO】插件加载时自动启动后端",
-    "type": "bool",
-    "hint": "auto 模式下生效。开启后插件加载时若后端代码与虚拟环境已就绪，将自动启动后端进程。首次部署仍需手动执行 /ow部署。",
-    "default": false
-  },
-  "dashen_accounts": {
-    "description": "【AUTO】大神账号配置",
-    "type": "template_list",
-    "hint": "auto 模式必填。配置至少一个网易大神账号的 role_id 和 token（获取方式见原项目 Faststart.md）。auto 模式下部署前必须填写，否则部署会失败。如需批量配置大量账号，请使用下方「大神账号文件路径」配置项。",
-    "obvious_hint": true,
-    "templates": {
-      "account": {
-        "name": "大神账号",
-        "hint": "每个账号需要填写 role_id（数字）和 token（字符串）",
-        "display_item": "name",
+  "数据": {
+    "type": "object",
+    "description": "数据",
+    "hint": "主要用于 auto（一键托管）模式：后端代码、大神账号、接口限流与数据存储",
+    "items": {
+      "后端服务": {
+        "type": "object",
+        "description": "后端服务",
+        "hint": "插件的后端生命周期管理，仅 auto 模式生效",
         "items": {
-          "name": {
-            "description": "账号名称（仅用于标识）",
+          "backend_repo_url": {
+            "description": "后端仓库地址",
             "type": "string",
-            "default": "primary"
+            "hint": "auto 模式下用于 git clone/pull 的 Overstats 仓库地址，一般无需修改。",
+            "default": "https://github.com/Zzzzzzouhang/Overstats.git"
           },
-          "role_id": {
-            "description": "大神 role_id",
+          "backend_host": {
+            "description": "后端监听地址",
+            "type": "string",
+            "hint": "auto 模式下后端服务监听的地址。默认 127.0.0.1（仅本地访问）。如需外网访问可改为 0.0.0.0，并确保服务器防火墙开放对应端口。",
+            "default": "127.0.0.1"
+          },
+          "backend_port": {
+            "description": "后端监听端口",
             "type": "int",
-            "hint": "网易大神侧账号标识，数字格式。获取方式见原项目 Faststart.md。",
-            "default": 0
+            "hint": "auto 模式下后端服务监听端口，默认 18081。如端口被占用可修改。",
+            "default": 18081
           },
-          "token": {
-            "description": "大神 token",
+          "auto_start_on_boot": {
+            "description": "插件加载时自动启动后端",
+            "type": "bool",
+            "hint": "auto 模式下生效。开启后插件加载时若后端代码与虚拟环境已就绪，将自动启动后端进程。首次部署仍需手动执行 /ow部署。",
+            "default": false
+          },
+          "use_stream_response": {
+            "description": "流式响应",
+            "type": "bool",
+            "hint": "auto 模式下生效。开启后 API 响应使用流式传输（SSE），可提升大响应的体验。默认开启。",
+            "default": true
+          }
+        }
+      },
+      "大神账号": {
+        "type": "object",
+        "description": "大神账号",
+        "hint": "自动生成后端配置所必需，仅 auto 模式生效",
+        "items": {
+          "dashen_accounts": {
+            "description": "大神账号配置",
+            "type": "template_list",
+            "hint": "auto 模式必填。配置至少一个网易大神账号的 role_id 和 token（获取方式见原项目 Faststart.md）。auto 模式下部署前必须填写，否则部署会失败。如需批量配置大量账号，请使用下方「大神账号文件路径」配置项。",
+            "obvious_hint": true,
+            "templates": {
+              "account": {
+                "name": "大神账号",
+                "hint": "每个账号需要填写 role_id（数字）和 token（字符串）",
+                "display_item": "name",
+                "items": {
+                  "name": {
+                    "description": "账号名称（仅用于标识）",
+                    "type": "string",
+                    "default": "primary"
+                  },
+                  "role_id": {
+                    "description": "大神 role_id",
+                    "type": "int",
+                    "hint": "网易大神侧账号标识，数字格式。获取方式见原项目 Faststart.md。",
+                    "default": 0
+                  },
+                  "token": {
+                    "description": "大神 token",
+                    "type": "string",
+                    "hint": "大神业务令牌，同时作为业务请求 token 和 GL-Bigdata-Auth-Token 请求头。获取方式见原项目 Faststart.md。",
+                    "default": ""
+                  }
+                }
+              }
+            }
+          },
+          "dashen_accounts_bulk": {
+            "description": "批量账号配置（文本）",
+            "type": "text",
+            "hint": "可选。支持直接粘贴 JSON 数组（推荐，可直接粘贴 Overstats 原版 DASHEN_ACCOUNTS 内容）。适合需要配置大量账号的场景，与上方 WebUI 账号合并去重，批量优先。\n\nJSON 格式示例（可直接粘贴数组片段，无需手动补全括号）：\n[\n    {\"name\": \"account-1\", \"role_id\": 123456789, \"token\": \"xxx\"},\n    {\"name\": \"account-2\", \"role_id\": 987654321, \"token\": \"yyy\"}\n]\n\n留空则仅使用上方 WebUI 账号。",
+            "obvious_hint": true,
+            "default": ""
+          },
+          "dashen_dts": {
+            "description": "大神 DTS 年份",
+            "type": "int",
+            "hint": "auto 模式下生成配置使用，默认 2026。",
+            "default": 2026
+          },
+          "dashen_server": {
+            "description": "大神 server",
+            "type": "int",
+            "hint": "auto 模式下生成配置使用，默认 1。",
+            "default": 1
+          },
+          "dashen_current_season": {
+            "description": "当前赛季",
+            "type": "int",
+            "hint": "auto 模式下生效。大神当前赛季编号，默认 24。新赛季更新时需修改。",
+            "default": 24
+          },
+          "dashen_history_start_season": {
+            "description": "历史起始赛季",
+            "type": "int",
+            "hint": "auto 模式下生效。历史数据查询的起始赛季编号，默认 15。",
+            "default": 15
+          },
+          "ow_hero_leaderboard_cn_season": {
+            "description": "国服英雄榜单赛季",
+            "type": "int",
+            "hint": "auto 模式下生效。国服英雄排行榜的赛季编号，默认 4。",
+            "default": 4
+          },
+          "ow_guess_asset_root": {
+            "description": "OW 猜测资源目录",
             "type": "string",
-            "hint": "大神业务令牌，同时作为业务请求 token 和 GL-Bigdata-Auth-Token 请求头。获取方式见原项目 Faststart.md。",
+            "hint": "auto 模式下可选。本地 OW 猜测资源包（图片/音频）的根目录路径，默认 ow_guess_assets。无需此功能则保持默认。",
+            "default": "ow_guess_assets"
+          }
+        }
+      },
+      "接口限流": {
+        "type": "object",
+        "description": "接口限流",
+        "hint": "大神接口的频率与并发控制，取默认即可",
+        "items": {
+          "dashen_account_max_requests_per_second": {
+            "description": "单账号每秒最大请求数",
+            "type": "int",
+            "hint": "auto 模式下生效。单个大神账号每秒最大请求频率限制，默认 5。",
+            "default": 5
+          },
+          "dashen_account_rate_limit_window_seconds": {
+            "description": "限流窗口（秒）",
+            "type": "float",
+            "hint": "auto 模式下生效。账号限流的时间窗口，默认 1.0 秒。",
+            "default": 1.0
+          },
+          "dashen_account_failure_cooldown_seconds": {
+            "description": "账号失败冷却（秒）",
+            "type": "int",
+            "hint": "auto 模式下生效。账号请求失败后的冷却时间，冷却期间不分配请求，默认 60 秒。",
+            "default": 60
+          },
+          "dashen_max_concurrent_requests": {
+            "description": "最大并发请求数",
+            "type": "int",
+            "hint": "auto 模式下生效。后端同时向上游发起的最大并发请求数，默认 2。",
+            "default": 2
+          }
+        },
+        "collapsed": true
+      },
+      "存储": {
+        "type": "object",
+        "description": "存储",
+        "hint": "性能监控与「是区吗」记录使用的数据库；auto 模式下同时决定后端数据库位置",
+        "items": {
+          "sqlite_db_path": {
+            "description": "SQLite 数据库路径（是区吗/开庭日志 & 性能监控用）",
+            "type": "string",
+            "hint": "留空则不启用。填写 Overstats 后端 match_stats.sqlite3 的完整路径（通常为 Overstats/src/db/match_stats.sqlite3）。「是区吗」与「开庭」将读取该路径同目录下的 shiqu_llm.sqlite3，用于调用日志与判决书查询；同级目录下的 request_metrics.sqlite3 将被自动用于监控面板的后端性能展示。",
+            "obvious_hint": true,
+            "default": ""
+          },
+          "enable_database_write": {
+            "description": "数据库写入",
+            "type": "bool",
+            "hint": "auto 模式下生效。开启后后端会将比赛记录、请求指标等写入 SQLite 数据库，用于历史查询和性能统计。默认开启。",
+            "default": true
+          }
+        },
+        "collapsed": true
+      }
+    }
+  },
+  "高级": {
+    "type": "object",
+    "description": "高级",
+    "hint": "多后端分流仅 manual 生效；是区吗/锐评/代理相关项仅 auto 生效",
+    "items": {
+      "多后端与白名单": {
+        "type": "object",
+        "description": "多后端与白名单",
+        "hint": "按人群把请求分流到不同后端，仅 manual 模式生效",
+        "items": {
+          "shiqu_dedicated_address_enabled": {
+            "description": "是区吗走专属后端地址",
+            "type": "bool",
+            "hint": "开启后，所有「是区吗」指令（含「是区吗结果」取图）只发往下方指定的专属地址，其余指令仍走主地址。用于把高成本的 AI 判定隔离到独立后端节点，避免拖慢其他功能。仅 manual（独立链接）模式生效。",
+            "default": false
+          },
+          "shiqu_dedicated_address": {
+            "description": "是区吗专属地址选择",
+            "type": "string",
+            "hint": "指定「是区吗」发往哪个地址：second=第二个地址，third=第三个地址，main=主地址。仅当上方开关开启时生效；所选地址留空则自动回退主地址。",
+            "default": "second",
+            "options": [
+              "second",
+              "third",
+              "main"
+            ]
+          },
+          "privileged_backend_enabled": {
+            "description": "特权独立后端地址开关",
+            "type": "bool",
+            "hint": "开启后，白名单群/个人与 AstrBot 管理员的指令发往下方独立后端地址，与普通用户流量隔离（仅 manual 独立链接模式生效；auto 模式只有一个本地托管后端，自动忽略）。",
+            "default": false
+          },
+          "privileged_backend_url": {
+            "description": "特权独立后端地址",
+            "type": "string",
+            "hint": "例如：http://127.0.0.1:18083/api/v2。留空则回退主地址。「是区吗结果/开庭结果」等取图请求同样走该地址，保证读写落在同一节点。",
+            "default": ""
+          },
+          "group_whitelist": {
+            "description": "群白名单",
+            "type": "list",
+            "items": {
+              "type": "string"
+            },
+            "hint": "维护模式下白名单内的群可正常使用所有功能，跳过权限拦截。注意：QQ官方机器人需填写群openid（而非群号），其他平台填对应群ID。",
+            "obvious_hint": true,
+            "default": []
+          },
+          "user_whitelist": {
+            "description": "个人白名单",
+            "type": "list",
+            "items": {
+              "type": "string"
+            },
+            "hint": "维护模式下白名单内的个人可正常使用所有功能，跳过权限拦截。注意：QQ官方机器人需填写个人openid（而非QQ号），其他平台填用户ID。",
+            "obvious_hint": true,
+            "default": []
+          }
+        }
+      },
+      "是区吗与开庭": {
+        "type": "object",
+        "description": "是区吗与开庭",
+        "hint": "AI 判定用的模型与冷却策略",
+        "items": {
+          "shiqu_cd_map": {
+            "description": "是区吗分级配置（JSON）",
+            "type": "text",
+            "hint": "JSON 格式：{\"normal\":普通CD秒,\"whitelist\":白名单CD秒,\"admin\":管理员CD秒,\"match_count\":抓取场数,\"normal_enabled\":普通用户开关true 开启 / false 关闭。12场输入token大概1.9w，30场输入token大概3.3w}。默认 {\"normal\":14400,\"whitelist\":1800,\"admin\":0,\"match_count\":12,\"normal_enabled\":false}。",
+            "default": "{\"normal\":14400,\"whitelist\":1800,\"admin\":0,\"match_count\":12,\"normal_enabled\":false}"
+          },
+          "shiqu_llm_api_base": {
+            "description": "是区吗 LLM API Base URL",
+            "type": "string",
+            "hint": "OpenAI 兼容接口地址，例如 https://api.deepseek.com/v1。留空则回退使用 AstrBot 内置 LLM。仅在 auto 部署模式下会写入后端 config/shiqu_config.py，手动部署后端需自行配置。",
+            "default": ""
+          },
+          "shiqu_llm_api_key": {
+            "description": "是区吗 LLM API Key",
+            "type": "string",
+            "hint": "对应 API Base URL 的密钥。仅在 auto 部署模式下会写入后端 config/shiqu_config.py，手动部署后端需自行配置。",
+            "default": ""
+          },
+          "shiqu_llm_model": {
+            "description": "是区吗 LLM 模型名",
+            "type": "string",
+            "hint": "例如 deepseek-ai/DeepSeek-V3.2。仅在 auto 部署模式下会写入后端 config/shiqu_config.py，手动部署后端需自行配置。",
+            "default": ""
+          },
+          "shiqu_llm_stream": {
+            "description": "是区吗 LLM 流式传输",
+            "type": "bool",
+            "hint": "开启后使用 SSE 流式接收 LLM 响应，降低超时风险。仅在 auto 部署模式下会写入后端 config/shiqu_config.py。",
+            "default": true
+          },
+          "shiqu_llm_timeout_seconds": {
+            "description": "是区吗 LLM 单次请求超时（秒）",
+            "type": "int",
+            "hint": "判定书 Prompt 较长，默认 300（5 分钟）。该配置将在 auto 部署时下发到后端 config/shiqu_config.py。",
+            "default": 300
+          },
+          "shiqu_llm_retry": {
+            "description": "是区吗 LLM 失败重试次数",
+            "type": "int",
+            "hint": "0 = 仅调用 1 次（不重试）；N = 初始 1 次 + 失败重试 N 次。默认 0。该配置将在 auto 部署时下发到后端 config/shiqu_config.py。",
+            "default": 0
+          }
+        }
+      },
+      "AI 锐评": {
+        "type": "object",
+        "description": "AI 锐评",
+        "hint": "单局锐评的接口、人设与每日限次",
+        "items": {
+          "analysis_base_url": {
+            "description": "AI 分析 Base URL",
+            "type": "string",
+            "hint": "auto 模式下可选。OpenAI 兼容接口的 Base URL，用于单局详细 AI 锐评功能。例如: https://api.deepseek.com/v1。无需 AI 锐评则留空。",
+            "default": ""
+          },
+          "analysis_api_key": {
+            "description": "AI 分析 API Key",
+            "type": "string",
+            "hint": "auto 模式下可选。AI 分析接口的 API Key。",
+            "default": ""
+          },
+          "analysis_model": {
+            "description": "AI 分析模型名",
+            "type": "string",
+            "hint": "auto 模式下可选。除谷歌和 deepseek 以外的模型填写，如 gpt-4o-mini。",
+            "default": ""
+          },
+          "analysis_persona_prompt": {
+            "description": "AI 锐评人设提示词",
+            "type": "text",
+            "hint": "auto 模式下可选。AI 锐评的人格设定与语气。仅放 AI 人设/语气，任务指令由后端服务维护。",
+            "default": "【核心原则】\n请保持绝对客观中立，拒绝阿谀奉承！不要因为查询指令的是焦点玩家就一味夸奖，如果焦点玩家表现平庸或拉垮请直接批评。\n\n【人格设定】\n你的说话人设是科比·布莱恩特，风格包含 [man! what can i say，mamba out] 等 meme。"
+          },
+          "analysis_proxy": {
+            "description": "AI 分析代理",
+            "type": "string",
+            "hint": "auto 模式下可选。AI 分析接口的代理地址（用于 OpenAI 官方和 Google OpenAI 兼容端点）。无需代理则留空。",
+            "default": ""
+          },
+          "ai_review_auto_enabled": {
+            "description": "自动 AI 锐评开关",
+            "type": "bool",
+            "hint": "「单局详细」：关闭时（默认），普通用户发送「单局详细」只出图、不做 AI 锐评，需在指令里显式加「锐评开」才会锐评；白名单群、白名单用户与 AstrBot 管理员不受影响，仍自动锐评。开启后所有用户默认自动锐评。",
+            "default": false
+          },
+          "ai_review_limit_enabled": {
+            "description": "AI 锐评每日限次开关",
+            "type": "bool",
+            "hint": "「单局详细」：开启后，每个普通用户每天最多使用 N 次 AI 锐评。管理员与白名单用户不受限制；超出上限后当日后续「单局详细」仅出图、不做 AI 评价。",
+            "default": true
+          },
+          "ai_review_reset_hour": {
+            "description": "AI 锐评每日重置时刻",
+            "type": "int",
+            "hint": "「单局详细」：每日计数在本地时间该整点重置（0-23），默认 4（凌晨 4:00），与「是区吗」功能保持一致。",
+            "default": 4
+          },
+          "ai_review_daily_limit": {
+            "description": "AI 锐评每日上限次数",
+            "type": "int",
+            "hint": "「单局详细」：每个普通用户每天最多触发 AI 锐评的次数，默认 3。仅在 ai_review_limit_enabled 开启时生效。",
+            "default": 3
+          }
+        }
+      },
+      "代理与加速": {
+        "type": "object",
+        "description": "代理与加速",
+        "hint": "访问外部服务时的代理与下载加速",
+        "items": {
+          "dashen_international_proxy": {
+            "description": "网易大神国际代理",
+            "type": "string",
+            "hint": "auto 模式下可选。访问网易大神上游接口的国际代理地址，如 http://127.0.0.1:7890。无需代理则留空。",
+            "default": ""
+          },
+          "patch_notes_use_international_proxy": {
+            "description": "补丁说明使用国际代理",
+            "type": "bool",
+            "hint": "auto 模式下生效。开启后获取补丁说明时使用国际代理。默认关闭。",
+            "default": false
+          },
+          "patch_notes_international_proxy": {
+            "description": "补丁说明国际代理地址",
+            "type": "string",
+            "hint": "auto 模式下可选。获取补丁说明使用的国际代理地址，如 http://127.0.0.1:7890。无需代理则留空。",
+            "default": ""
+          },
+          "github_proxy_enabled": {
+            "description": "是否启用 GitHub 加速",
+            "type": "bool",
+            "hint": "默认关闭。当 Git 克隆出现 RPC 失败、HTTP/2 流错误或 early EOF 等网络报错时，会自动启用加速代理重试（无论此开关是否开启）。开启后首次克隆即使用代理。一般无需手动开启，除非你的网络环境无法直连 GitHub。",
+            "obvious_hint": true,
+            "default": false
+          },
+          "github_proxy_custom": {
+            "description": "自定义 GitHub 加速地址",
+            "type": "string",
+            "hint": "可选。填写后加速重试时优先使用此地址（优先级高于主/备地址）。留空则使用主/备地址。例如：https://mirror.ghproxy.com/ 。",
+            "default": ""
+          },
+          "github_proxy_primary": {
+            "description": "GitHub 主加速地址",
+            "type": "string",
+            "hint": "GitHub 加速代理的主地址，默认 https://gh.llkk.cc/ 。当网络错误自动重试时优先使用此地址。",
+            "default": "https://gh.llkk.cc/"
+          },
+          "github_proxy_fallback": {
+            "description": "GitHub 备加速地址",
+            "type": "string",
+            "hint": "GitHub 加速代理的备用地址，默认 https://gh-proxy.com/ 。当主加速地址失败时自动切换至此地址。",
+            "default": "https://gh-proxy.com/"
+          },
+          "ow_esports_api_key": {
+            "description": "OW 赛事 API Key",
+            "type": "string",
+            "hint": "auto 模式下可选。PandaScore 赛事接口的 API Key，获取地址: https://app.pandascore.co/dashboard/main。无需赛事功能则留空。",
             "default": ""
           }
         }
       }
     }
-  },
-  "dashen_accounts_bulk": {
-    "description": "【AUTO】批量账号配置（文本）",
-    "type": "text",
-    "hint": "可选。支持直接粘贴 JSON 数组（推荐，可直接粘贴 Overstats 原版 DASHEN_ACCOUNTS 内容）。适合需要配置大量账号的场景，与上方 WebUI 账号合并去重，批量优先。\n\nJSON 格式示例（可直接粘贴数组片段，无需手动补全括号）：\n[\n    {\"name\": \"account-1\", \"role_id\": 123456789, \"token\": \"xxx\"},\n    {\"name\": \"account-2\", \"role_id\": 987654321, \"token\": \"yyy\"}\n]\n\n留空则仅使用上方 WebUI 账号。",
-    "obvious_hint": true,
-    "default": ""
-  },
-  "dashen_dts": {
-    "description": "【AUTO】大神 DTS 年份",
-    "type": "int",
-    "hint": "auto 模式下生成配置使用，默认 2026。",
-    "default": 2026
-  },
-  "dashen_server": {
-    "description": "【AUTO】大神 server",
-    "type": "int",
-    "hint": "auto 模式下生成配置使用，默认 1。",
-    "default": 1
-  },
-  "dashen_current_season": {
-    "description": "【AUTO】当前赛季",
-    "type": "int",
-    "hint": "auto 模式下生效。大神当前赛季编号，默认 24。新赛季更新时需修改。",
-    "default": 24
-  },
-  "dashen_history_start_season": {
-    "description": "【AUTO】历史起始赛季",
-    "type": "int",
-    "hint": "auto 模式下生效。历史数据查询的起始赛季编号，默认 15。",
-    "default": 15
-  },
-  "ow_hero_leaderboard_cn_season": {
-    "description": "【AUTO】国服英雄榜单赛季",
-    "type": "int",
-    "hint": "auto 模式下生效。国服英雄排行榜的赛季编号，默认 4。",
-    "default": 4
-  },
-  "dashen_account_max_requests_per_second": {
-    "description": "【AUTO】单账号每秒最大请求数",
-    "type": "int",
-    "hint": "auto 模式下生效。单个大神账号每秒最大请求频率限制，默认 5。",
-    "default": 5
-  },
-  "dashen_account_rate_limit_window_seconds": {
-    "description": "【AUTO】限流窗口（秒）",
-    "type": "float",
-    "hint": "auto 模式下生效。账号限流的时间窗口，默认 1.0 秒。",
-    "default": 1.0
-  },
-  "dashen_account_failure_cooldown_seconds": {
-    "description": "【AUTO】账号失败冷却（秒）",
-    "type": "int",
-    "hint": "auto 模式下生效。账号请求失败后的冷却时间，冷却期间不分配请求，默认 60 秒。",
-    "default": 60
-  },
-  "dashen_max_concurrent_requests": {
-    "description": "【AUTO】最大并发请求数",
-    "type": "int",
-    "hint": "auto 模式下生效。后端同时向上游发起的最大并发请求数，默认 2。",
-    "default": 2
-  },
-  "dashen_international_proxy": {
-    "description": "【AUTO】网易大神国际代理",
-    "type": "string",
-    "hint": "auto 模式下可选。访问网易大神上游接口的国际代理地址，如 http://127.0.0.1:7890。无需代理则留空。",
-    "default": ""
-  },
-  "patch_notes_use_international_proxy": {
-    "description": "【AUTO】补丁说明使用国际代理",
-    "type": "bool",
-    "hint": "auto 模式下生效。开启后获取补丁说明时使用国际代理。默认关闭。",
-    "default": false
-  },
-  "patch_notes_international_proxy": {
-    "description": "【AUTO】补丁说明国际代理地址",
-    "type": "string",
-    "hint": "auto 模式下可选。获取补丁说明使用的国际代理地址，如 http://127.0.0.1:7890。无需代理则留空。",
-    "default": ""
-  },
-  "ow_esports_api_key": {
-    "description": "【AUTO】OW 赛事 API Key",
-    "type": "string",
-    "hint": "auto 模式下可选。PandaScore 赛事接口的 API Key，获取地址: https://app.pandascore.co/dashboard/main。无需赛事功能则留空。",
-    "default": ""
-  },
-  "ow_guess_asset_root": {
-    "description": "【AUTO】OW 猜测资源目录",
-    "type": "string",
-    "hint": "auto 模式下可选。本地 OW 猜测资源包（图片/音频）的根目录路径，默认 ow_guess_assets。无需此功能则保持默认。",
-    "default": "ow_guess_assets"
-  },
-  "shiqu_llm_api_base": {
-    "description": "【AUTO】是区吗 LLM API Base URL",
-    "type": "string",
-    "hint": "OpenAI 兼容接口地址，例如 https://api.deepseek.com/v1。留空则回退使用 AstrBot 内置 LLM。仅在 auto 部署模式下会写入后端 config/shiqu_config.py，手动部署后端需自行配置。",
-    "default": ""
-  },
-  "shiqu_llm_api_key": {
-    "description": "【AUTO】是区吗 LLM API Key",
-    "type": "string",
-    "hint": "对应 API Base URL 的密钥。仅在 auto 部署模式下会写入后端 config/shiqu_config.py，手动部署后端需自行配置。",
-    "default": ""
-  },
-  "shiqu_llm_model": {
-    "description": "【AUTO】是区吗 LLM 模型名",
-    "type": "string",
-    "hint": "例如 deepseek-ai/DeepSeek-V3.2。仅在 auto 部署模式下会写入后端 config/shiqu_config.py，手动部署后端需自行配置。",
-    "default": ""
-  },
-  "shiqu_llm_stream": {
-    "description": "【AUTO】是区吗 LLM 流式传输",
-    "type": "bool",
-    "hint": "开启后使用 SSE 流式接收 LLM 响应，降低超时风险。仅在 auto 部署模式下会写入后端 config/shiqu_config.py。",
-    "default": true
-  },
-    "shiqu_llm_timeout_seconds": {
-    "description": "【AUTO】是区吗 LLM 单次请求超时（秒）",
-    "type": "int",
-    "hint": "判定书 Prompt 较长，默认 300（5 分钟）。该配置将在 auto 部署时下发到后端 config/shiqu_config.py。",
-    "default": 300
-  },
-  "shiqu_llm_retry": {
-    "description": "【AUTO】是区吗 LLM 失败重试次数",
-    "type": "int",
-    "hint": "0 = 仅调用 1 次（不重试）；N = 初始 1 次 + 失败重试 N 次。默认 0。该配置将在 auto 部署时下发到后端 config/shiqu_config.py。",
-    "default": 0
-  },
-  "analysis_base_url": {
-    "description": "【AUTO】AI 分析 Base URL",
-    "type": "string",
-    "hint": "auto 模式下可选。OpenAI 兼容接口的 Base URL，用于单局详细 AI 锐评功能。例如: https://api.deepseek.com/v1。无需 AI 锐评则留空。",
-    "default": ""
-  },
-  "analysis_api_key": {
-    "description": "【AUTO】AI 分析 API Key",
-    "type": "string",
-    "hint": "auto 模式下可选。AI 分析接口的 API Key。",
-    "default": ""
-  },
-  "analysis_model": {
-    "description": "【AUTO】AI 分析模型名",
-    "type": "string",
-    "hint": "auto 模式下可选。除谷歌和 deepseek 以外的模型填写，如 gpt-4o-mini。",
-    "default": ""
-  },
-  "analysis_persona_prompt": {
-    "description": "【AUTO】AI 锐评人设提示词",
-    "type": "text",
-    "hint": "auto 模式下可选。AI 锐评的人格设定与语气。仅放 AI 人设/语气，任务指令由后端服务维护。",
-    "default": "【核心原则】\n请保持绝对客观中立，拒绝阿谀奉承！不要因为查询指令的是焦点玩家就一味夸奖，如果焦点玩家表现平庸或拉垮请直接批评。\n\n【人格设定】\n你的说话人设是科比·布莱恩特，风格包含 [man! what can i say，mamba out] 等 meme。"
-  },
-  "analysis_proxy": {
-    "description": "【AUTO】AI 分析代理",
-    "type": "string",
-    "hint": "auto 模式下可选。AI 分析接口的代理地址（用于 OpenAI 官方和 Google OpenAI 兼容端点）。无需代理则留空。",
-    "default": ""
-  },
-  "ai_review_auto_enabled": {
-    "description": "【单局详细】自动 AI 锐评开关",
-    "type": "bool",
-    "hint": "关闭时（默认），普通用户发送「单局详细」只出图、不做 AI 锐评，需在指令里显式加「锐评开」才会锐评；白名单群、白名单用户与 AstrBot 管理员不受影响，仍自动锐评。开启后所有用户默认自动锐评。",
-    "default": false
-  },
-  "ai_review_limit_enabled": {
-    "description": "【单局详细】AI 锐评每日限次开关",
-    "type": "bool",
-    "hint": "开启后，每个普通用户每天最多使用 N 次 AI 锐评。管理员与白名单用户不受限制；超出上限后当日后续「单局详细」仅出图、不做 AI 评价。",
-    "default": true
-  },
-  "ai_review_reset_hour": {
-    "description": "【单局详细】AI 锐评每日重置时刻",
-    "type": "int",
-    "hint": "每日计数在本地时间该整点重置（0-23），默认 4（凌晨 4:00），与「是区吗」功能保持一致。",
-    "default": 4
-  },
-  "ai_review_daily_limit": {
-    "description": "【单局详细】AI 锐评每日上限次数",
-    "type": "int",
-    "hint": "每个普通用户每天最多触发 AI 锐评的次数，默认 3。仅在 ai_review_limit_enabled 开启时生效。",
-    "default": 3
-  },
-  "use_stream_response": {
-    "description": "【AUTO】流式响应",
-    "type": "bool",
-    "hint": "auto 模式下生效。开启后 API 响应使用流式传输（SSE），可提升大响应的体验。默认开启。",
-    "default": true
-  },
-  "enable_database_write": {
-    "description": "【AUTO】数据库写入",
-    "type": "bool",
-    "hint": "auto 模式下生效。开启后后端会将比赛记录、请求指标等写入 SQLite 数据库，用于历史查询和性能统计。默认开启。",
-    "default": true
   }
 }

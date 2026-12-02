@@ -130,14 +130,16 @@
 
 ## 三、配置
 
-在 AstrBot WebUI 的插件详情页 → 设置里修改，除「后端接入模式」外均即时生效。两种接入模式二选一：
+在 AstrBot WebUI 的插件详情页 → 设置里修改，除「后端接入模式」外均即时生效。配置面板的分组与下表一致：**基础 / 输出 / 数据 / 高级**，数据与高级下再分小节。
+
+两种接入模式二选一：
 
 - **独立链接（manual，默认）**：自己部署 Overstats 后端，插件通过 API 地址接入。需要后端端口（默认 `18080`）对 AstrBot 所在服务器可访问；要让其它机器访问，需把后端配置里的监听地址改为 `0.0.0.0` 并放行防火墙端口。
-- **一键托管（auto）**：插件自动部署并管理后端，无需自己搭环境。需要服务器已安装 `git` 并在 PATH 中；先在配置里填好「大神账号配置」的 `role_id` 与 `token`（获取方式见 [Overstats Faststart.md](https://github.com/Zzzzzzouhang/Overstats/blob/main/Faststart.md)），再到群里执行 `/ow部署`。
+- **一键托管（auto）**：插件自动部署并管理后端，无需自己搭环境。需要服务器已安装 `git` 并在 PATH 中；先在「数据 → 大神账号」里填好 `role_id` 与 `token`（获取方式见 [Overstats Faststart.md](https://github.com/Zzzzzzouhang/Overstats/blob/main/Faststart.md)），再到群里执行 `/ow部署`。
 
 > auto 模式下改完后端相关配置（端口、账号、AI 等）需执行 `/ow重启后端` 或 `/ow部署` 才会生效。
 
-### 基础（4 项）
+### 基础（9 项）
 
 | 配置项 | 类型 | 默认值 | 说明 |
 | :--- | :--- | :--- | :--- |
@@ -145,9 +147,83 @@
 | Overstats API 地址（manual 模式使用）（`overstats_api_url`） | string | `http://127.0.0.1:18080/api/v2` | manual 模式的后端 API 地址；未开启专属地址分流时所有指令都走这里。 |
 | Overstats API 地址 2（manual 模式可选）（`overstats_api_url_2`） | string | — | 第二个后端地址（可选），可作「是区吗」专属节点。 |
 | Overstats API 地址 3（manual 模式可选）（`overstats_api_url_3`） | string | — | 第三个后端地址（可选）。 |
+| 直接消息处理（`direct_message_handling_enabled`） | bool | `true` | 是否识别群内直接发送的内容（真实 @机器人 时的战网 ID、单局数字等；私聊直接识别）。 |
+| 未匹配指令返回快速指南（`unmatched_cmd_guide_enabled`） | bool | `false` | 未匹配到指令时回复一条快速指南。 |
+| 全量适配昵称兜底（`full_adaptation_nickname`） | string | — | @昵称模式的昵称兜底值；留空则需先真实 @一次机器人以自动获取。 |
+| 指令并发控制（`cmd_concurrency`） | text | 见说明 | 指令并发控制（JSON）：`per_user_max` 单用户上限、`light_max` 轻指令全局容量、`heavy_max` 重指令（是区吗/开庭）容量，容量 `0`=不限。默认 `per_user_max`=2、`light_max`=0、`heavy_max`=10。超出即拒绝、不排队；改完热生效。 |
+| 后端日志文件路径（/ow后端日志 输出该文件最后 10 行）（`backend_log_extra_file`） | string | — | manual 模式下 `/ow后端日志` 读取的日志文件路径（输出最后 10 行），建议绝对路径。 |
 
 <details>
-<summary>多后端分流与白名单（6 项）</summary>
+<summary>输出（6 项）</summary>
+
+| 配置项 | 类型 | 默认值 | 说明 |
+| :--- | :--- | :--- | :--- |
+| 图片是否保存本地后再发送（`save_image_locally`） | bool | `false` | 生成的图片先落本地再发送（关闭则直接投递）。 |
+| 图片走 URL 直传（实验功能）（`image_url_upload_enabled`） | bool | `false` | 图片改用 URL 直传（实验功能，需配好下方直传服务）。 |
+| 图片直传服务监听地址（`media_url_server_host`） | string | `0.0.0.0` | 直传服务监听地址。 |
+| 图片直传服务端口（`media_url_server_port`） | int | `18357` | 直传服务端口。 |
+| 图片直传服务公网地址（`media_public_base_url`） | string | — | 直传服务的公网地址，外网访问时必填。 |
+| 图片直传链接有效期（秒）（`media_url_ttl`） | int | `900` | 直传链接有效期（秒），过期后图片失效。 |
+
+</details>
+
+### 数据（19 项）
+
+<details>
+<summary>后端服务（5 项）</summary>
+
+| 配置项 | 类型 | 默认值 | 说明 |
+| :--- | :--- | :--- | :--- |
+| 后端仓库地址（`backend_repo_url`） | string | `https://github.com/Zzzzzzouhang/Overstats.git` | 后端仓库地址，部署/更新时用于 git clone 与 git pull。 |
+| 后端监听地址（`backend_host`） | string | `127.0.0.1` | 后端监听地址；外网访问需改为 `0.0.0.0`。 |
+| 后端监听端口（`backend_port`） | int | `18081` | 后端监听端口。 |
+| 插件加载时自动启动后端（`auto_start_on_boot`） | bool | `false` | 插件加载时自动启动后端（首次部署仍需执行 `/ow部署`）。 |
+| 流式响应（`use_stream_response`） | bool | `true` | 后端是否使用流式响应。 |
+
+</details>
+
+<details>
+<summary>大神账号（8 项）</summary>
+
+| 配置项 | 类型 | 默认值 | 说明 |
+| :--- | :--- | :--- | :--- |
+| 大神账号配置（`dashen_accounts`） | template_list | — | 大神账号列表（每项 `name` / `role_id` / `token`），auto 模式必填至少一个。 |
+| 批量账号配置（文本）（`dashen_accounts_bulk`） | text | — | 批量账号配置（文本），账号较多时用它替代逐条添加。 |
+| 大神 DTS 年份（`dashen_dts`） | int | `2026` | 大神接口 DTS 年份。 |
+| 大神 server（`dashen_server`） | int | `1` | 大神服务区服编号。 |
+| 当前赛季（`dashen_current_season`） | int | `24` | 当前赛季编号。 |
+| 历史起始赛季（`dashen_history_start_season`） | int | `15` | 历史数据查询起始赛季。 |
+| 国服英雄榜单赛季（`ow_hero_leaderboard_cn_season`） | int | `4` | 国服英雄榜单赛季。 |
+| OW 猜测资源目录（`ow_guess_asset_root`） | string | `ow_guess_assets` | 「ow猜猜」题面资源目录。 |
+
+</details>
+
+<details>
+<summary>接口限流（4 项）</summary>
+
+| 配置项 | 类型 | 默认值 | 说明 |
+| :--- | :--- | :--- | :--- |
+| 单账号每秒最大请求数（`dashen_account_max_requests_per_second`） | int | `5` | 单账号每秒最大请求数。 |
+| 限流窗口（秒）（`dashen_account_rate_limit_window_seconds`） | float | `1.0` | 限流统计窗口（秒）。 |
+| 账号失败冷却（秒）（`dashen_account_failure_cooldown_seconds`） | int | `60` | 账号失败后的冷却时间（秒）。 |
+| 最大并发请求数（`dashen_max_concurrent_requests`） | int | `2` | 全局最大并发请求数。 |
+
+</details>
+
+<details>
+<summary>存储（2 项）</summary>
+
+| 配置项 | 类型 | 默认值 | 说明 |
+| :--- | :--- | :--- | :--- |
+| SQLite 数据库路径（是区吗/开庭日志 & 性能监控用）（`sqlite_db_path`） | string | — | SQLite 数据库路径（是区吗/开庭记录与性能监控用），留空自动选择。 |
+| 数据库写入（`enable_database_write`） | bool | `true` | 是否允许写入数据库。 |
+
+</details>
+
+### 高级（30 项）
+
+<details>
+<summary>多后端与白名单（6 项）</summary>
 
 | 配置项 | 类型 | 默认值 | 说明 |
 | :--- | :--- | :--- | :--- |
@@ -161,34 +237,7 @@
 </details>
 
 <details>
-<summary>指令行为与限流（5 项）</summary>
-
-| 配置项 | 类型 | 默认值 | 说明 |
-| :--- | :--- | :--- | :--- |
-| 直接消息处理（`direct_message_handling_enabled`） | bool | `true` | 是否识别群内直接发送的内容（真实 @机器人 时的战网 ID、单局数字等；私聊直接识别）。 |
-| 未匹配指令返回快速指南（`unmatched_cmd_guide_enabled`） | bool | `false` | 未匹配到指令时回复一条快速指南。 |
-| 全量适配昵称兜底（`full_adaptation_nickname`） | string | — | @昵称模式的昵称兜底值；留空则需先真实 @一次机器人以自动获取。 |
-| 指令并发控制（`cmd_concurrency`） | text | 见说明 | 指令并发控制（JSON）：`per_user_max` 单用户上限、`light_max` 轻指令全局容量、`heavy_max` 重指令（是区吗/开庭）容量，容量 `0`=不限。默认 `per_user_max`=2、`light_max`=0、`heavy_max`=10。超出即拒绝、不排队；改完热生效。 |
-| 后端日志文件路径（/ow后端日志 输出该文件最后 10 行）（`backend_log_extra_file`） | string | — | manual 模式下 `/ow后端日志` 读取的日志文件路径（输出最后 10 行），建议绝对路径。 |
-
-</details>
-
-<details>
-<summary>图片发送（6 项）</summary>
-
-| 配置项 | 类型 | 默认值 | 说明 |
-| :--- | :--- | :--- | :--- |
-| 图片是否保存本地后再发送（`save_image_locally`） | bool | `false` | 生成的图片先落本地再发送（关闭则直接投递）。 |
-| 图片走 URL 直传（实验功能）（`image_url_upload_enabled`） | bool | `false` | 图片改用 URL 直传（实验功能，需配好下方直传服务）。 |
-| 图片直传服务监听地址（`media_url_server_host`） | string | `0.0.0.0` | 直传服务监听地址。 |
-| 图片直传服务端口（`media_url_server_port`） | int | `18357` | 直传服务端口。 |
-| 图片直传服务公网地址（`media_public_base_url`） | string | — | 直传服务的公网地址，外网访问时必填。 |
-| 图片直传链接有效期（秒）（`media_url_ttl`） | int | `900` | 直传链接有效期（秒），过期后图片失效。 |
-
-</details>
-
-<details>
-<summary>AI 趣味：是区吗 / 开庭（7 项）</summary>
+<summary>是区吗与开庭（7 项）</summary>
 
 | 配置项 | 类型 | 默认值 | 说明 |
 | :--- | :--- | :--- | :--- |
@@ -203,7 +252,7 @@
 </details>
 
 <details>
-<summary>AI 锐评（5 项）</summary>
+<summary>AI 锐评（9 项）</summary>
 
 | 配置项 | 类型 | 默认值 | 说明 |
 | :--- | :--- | :--- | :--- |
@@ -212,14 +261,6 @@
 | AI 分析模型名（`analysis_model`） | string | — | 锐评模型名。 |
 | AI 锐评人设提示词（`analysis_persona_prompt`） | text | 见说明 | 锐评人设提示词，决定点评口吻；默认已内置一套人设。 |
 | AI 分析代理（`analysis_proxy`） | string | — | 访问锐评接口所用代理。 |
-
-</details>
-
-<details>
-<summary>单局详细 AI 锐评（4 项）</summary>
-
-| 配置项 | 类型 | 默认值 | 说明 |
-| :--- | :--- | :--- | :--- |
 | 自动 AI 锐评开关（`ai_review_auto_enabled`） | bool | `false` | 「单局详细」自动附加 AI 锐评。 |
 | AI 锐评每日限次开关（`ai_review_limit_enabled`） | bool | `true` | 是否限制每人每日锐评次数。 |
 | AI 锐评每日重置时刻（`ai_review_reset_hour`） | int | `4` | 每日限次的重置时刻（0–23 时）。 |
@@ -228,69 +269,18 @@
 </details>
 
 <details>
-<summary>【AUTO】后端服务（5 项）</summary>
-
-| 配置项 | 类型 | 默认值 | 说明 |
-| :--- | :--- | :--- | :--- |
-| 后端仓库地址（`backend_repo_url`） | string | `https://github.com/Zzzzzzouhang/Overstats.git` | 后端仓库地址，部署/更新时用于 git clone 与 git pull。 |
-| 后端监听地址（`backend_host`） | string | `127.0.0.1` | 后端监听地址；外网访问需改为 `0.0.0.0`。 |
-| 后端监听端口（`backend_port`） | int | `18081` | 后端监听端口。 |
-| 插件加载时自动启动后端（`auto_start_on_boot`） | bool | `false` | 插件加载时自动启动后端（首次部署仍需执行 `/ow部署`）。 |
-| 流式响应（`use_stream_response`） | bool | `true` | 后端是否使用流式响应。 |
-
-</details>
-
-<details>
-<summary>【AUTO】大神账号与限流（11 项）</summary>
-
-| 配置项 | 类型 | 默认值 | 说明 |
-| :--- | :--- | :--- | :--- |
-| 大神账号配置（`dashen_accounts`） | template_list | — | 大神账号列表（每项 `name` / `role_id` / `token`），auto 模式必填至少一个。 |
-| 批量账号配置（文本）（`dashen_accounts_bulk`） | text | — | 批量账号配置（文本），账号较多时用它替代逐条添加。 |
-| 大神 DTS 年份（`dashen_dts`） | int | `2026` | 大神接口 DTS 年份。 |
-| 大神 server（`dashen_server`） | int | `1` | 大神服务区服编号。 |
-| 当前赛季（`dashen_current_season`） | int | `24` | 当前赛季编号。 |
-| 历史起始赛季（`dashen_history_start_season`） | int | `15` | 历史数据查询起始赛季。 |
-| 国服英雄榜单赛季（`ow_hero_leaderboard_cn_season`） | int | `4` | 国服英雄榜单赛季。 |
-| 单账号每秒最大请求数（`dashen_account_max_requests_per_second`） | int | `5` | 单账号每秒最大请求数。 |
-| 限流窗口（秒）（`dashen_account_rate_limit_window_seconds`） | float | `1.0` | 限流统计窗口（秒）。 |
-| 账号失败冷却（秒）（`dashen_account_failure_cooldown_seconds`） | int | `60` | 账号失败后的冷却时间（秒）。 |
-| 最大并发请求数（`dashen_max_concurrent_requests`） | int | `2` | 全局最大并发请求数。 |
-
-</details>
-
-<details>
-<summary>【AUTO】代理与资源（5 项）</summary>
+<summary>代理与加速（8 项）</summary>
 
 | 配置项 | 类型 | 默认值 | 说明 |
 | :--- | :--- | :--- | :--- |
 | 网易大神国际代理（`dashen_international_proxy`） | string | — | 大神接口国际代理地址。 |
 | 补丁说明使用国际代理（`patch_notes_use_international_proxy`） | bool | `false` | 拉取外服补丁说明时是否走国际代理。 |
 | 补丁说明国际代理地址（`patch_notes_international_proxy`） | string | — | 补丁说明专用代理地址。 |
-| OW 赛事 API Key（`ow_esports_api_key`） | string | — | PandaScore 赛事接口 Key，赛事类指令需要。 |
-| OW 猜测资源目录（`ow_guess_asset_root`） | string | `ow_guess_assets` | 「ow猜猜」题面资源目录。 |
-
-</details>
-
-<details>
-<summary>GitHub 加速（4 项）</summary>
-
-| 配置项 | 类型 | 默认值 | 说明 |
-| :--- | :--- | :--- | :--- |
 | 是否启用 GitHub 加速（`github_proxy_enabled`） | bool | `false` | 克隆/更新后端时是否走 GitHub 加速。 |
 | 自定义 GitHub 加速地址（`github_proxy_custom`） | string | — | 自定义加速地址，填写后优先使用。 |
 | GitHub 主加速地址（`github_proxy_primary`） | string | `https://gh.llkk.cc/` | 主加速地址。 |
 | GitHub 备加速地址（`github_proxy_fallback`） | string | `https://gh-proxy.com/` | 备用加速地址，主地址失败时使用。 |
-
-</details>
-
-<details>
-<summary>数据存储（2 项）</summary>
-
-| 配置项 | 类型 | 默认值 | 说明 |
-| :--- | :--- | :--- | :--- |
-| SQLite 数据库路径（是区吗/开庭日志 & 性能监控用）（`sqlite_db_path`） | string | — | 留空自动选择位置。 |
-| 数据库写入（`enable_database_write`） | bool | `true` | 是否允许写入数据库。 |
+| OW 赛事 API Key（`ow_esports_api_key`） | string | — | PandaScore 赛事接口 Key，赛事类指令需要。 |
 
 </details>
 

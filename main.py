@@ -41,6 +41,7 @@ try:
         SlotTicket,
         build_cmd_tag,
         extract_bnet_id,
+        flatten_config,
         is_alive,
         is_valid_image_head,
         should_skip_status_prompt,
@@ -65,6 +66,7 @@ except ImportError:  # 插件作为顶层模块加载时
         SlotTicket,
         build_cmd_tag,
         extract_bnet_id,
+        flatten_config,
         is_alive,
         is_valid_image_head,
         should_skip_status_prompt,
@@ -323,7 +325,9 @@ class OverstatsPlugin(Star):
 
     def __init__(self, context: Context, config: AstrBotConfig):
         super().__init__(context)
-        self.config = config
+        # schema 用 object 分组（基础 / 输出 / 数据 / 高级）只为 WebUI 可读；运行期拍平一次，
+        # 之后所有读取点一律按叶子 key 取值，不关心分组层级（见 core/domain/config.py）。
+        self.config = flatten_config(config)
         self.file_lock = asyncio.Lock()
         # 内存缓存：binds / violation_bans 原为每条指令持 file_lock 同步读盘（高峰期全局串行 + 阻塞事件循环），
         # 现改为惰性加载一次后常驻内存，读路径零 IO 零锁；写路径更新内存并落盘（见 _binds_cache_get_all 等）。
@@ -374,7 +378,7 @@ class OverstatsPlugin(Star):
                 self.temp_image_dir.mkdir(parents=True, exist_ok=True)
             else:
                 self.temp_image_dir = None
-        self.deploy_manager = DeployManager(plugin_data_dir=self.plugin_data_dir, config=config, context=context)
+        self.deploy_manager = DeployManager(plugin_data_dir=self.plugin_data_dir, config=self.config, context=context)
         self.base_url = self.deploy_manager.resolve_base_url()
         logger.info(f'[Overstats] 接入模式: {self.deploy_manager.mode}, base_url={self.base_url}')
         self.daily_prompt_state_file = self.plugin_data_dir / 'daily_group_prompt_state.json'
