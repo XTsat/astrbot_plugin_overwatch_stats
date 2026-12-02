@@ -128,8 +128,8 @@
           "backend_repo_url": {
             "description": "后端仓库地址",
             "type": "string",
-            "hint": "auto 模式下用于 git clone/pull 的 Overstats 仓库地址，一般无需修改。",
-            "default": "https://github.com/Zzzzzzouhang/Overstats.git"
+            "hint": "auto 模式下用于 git clone/pull 的 Overstats 仓库地址。默认指向最上游，一般无需修改；改成自己的分支前请确认该分支提供本插件用到的接口。",
+            "default": "https://github.com/AddOneSecondL/Overstats.git"
           },
           "backend_host": {
             "description": "后端监听地址",

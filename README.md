@@ -188,7 +188,7 @@
 
 | 配置项 | 类型 | 默认值 | 说明 |
 | :--- | :--- | :--- | :--- |
-| 后端仓库地址（`backend_repo_url`） | string | — | 后端代码仓库地址（git clone / pull 用） |
+| 后端仓库地址（`backend_repo_url`） | string | `https://github.com/AddOneSecondL/Overstats.git` | 后端代码仓库地址（git clone / pull 用），默认最上游 |
 | 后端监听地址（`backend_host`） | string | `127.0.0.1` | 后端监听地址，外网访问改成 `0.0.0.0` |
 | 后端监听端口（`backend_port`） | int | `18081` | 后端监听端口 |
 | 插件加载时自动启动后端（`auto_start_on_boot`） | bool | `false` | 插件加载时自动拉起后端 |

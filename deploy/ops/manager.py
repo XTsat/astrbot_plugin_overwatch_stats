@@ -168,7 +168,7 @@ class DeployManager:
 
     @property
     def repo_url(self) -> str:
-        return str(self._config.get("backend_repo_url", "https://github.com/Zzzzzzouhang/Overstats.git"))
+        return str(self._config.get("backend_repo_url", "https://github.com/AddOneSecondL/Overstats.git"))
 
     def resolve_base_url(self) -> str:
         """根据部署模式返回插件应使用的 base_url。
