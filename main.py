@@ -16,6 +16,7 @@ from pathlib import Path
 from astrbot.api.all import *
 import astrbot.api.message_components as Comp
 from astrbot.core.utils.astrbot_path import get_astrbot_data_path
+from astrbot.core.config.astrbot_config import AstrBotConfig
 from astrbot.api.event import filter, AstrMessageEvent  # 引入原生消息与事件过滤模块
 
 # 一键部署模块（独立于 main.py，避免主文件臃肿）
@@ -214,6 +215,22 @@ def _is_valid_cached_image_file(path: str) -> bool:
     except OSError:
         return False
     return is_valid_image_head(head)
+
+
+class _BareOwGroupFilter(filter.CustomFilter):
+    """`ow` 指令组的自定义过滤器：只拦「裸 ow」（指令组名单独出现）。
+
+    返回 False 让 AstrBot 核心跳过它自己的「参数不足 → 打印整棵指令树」分支
+    （CommandGroupFilter.filter 在组名精确命中时会抛 ValueError，把每条子指令的
+    docstring 全打给用户，太长），改由插件的 bare_ow_command 处理；
+    其它任何消息一律返回 True，行为与不加此过滤器时完全一致。
+    """
+
+    def filter(self, event: AstrMessageEvent, cfg: AstrBotConfig) -> bool:
+        text = re.sub(r'\s+', ' ', getattr(event, 'message_str', '') or '').strip()
+        text = text.strip('/').strip()
+        return text.lower() != 'ow'
+
 
 @register("astrbot_plugin_overwatch_stats", "XTsat", "守望先锋国服战绩查询插件", "3.0.0")
 class OverstatsPlugin(Star):
@@ -2648,6 +2665,28 @@ class OverstatsPlugin(Star):
                 return cmd
         return None
 
+    # 裸 `ow` 没配默认指令（或配了非法值）时的提示：一句话说清下一步，
+    # 不用 AstrBot 核心那棵「每条子指令 + 整篇 docstring」的长树。
+    _BARE_OW_HINT = '📖 参数不足：发送 /ow 帮助 查看指令导航，或 /ow 绑定 战网ID 开始查询。'
+
+    def _resolve_bare_ow_command(self) -> str:
+        """裸 `ow` 要执行的指令全名（取自「裸 ow 默认指令」）；未配置或非法时返回空串。
+
+            只认业务指令（`_ensure_full_adapt_map` 里的键）：管理/部署类指令不在其中，
+            保证裸 `ow` 不会变成绕过管理员权限的入口。配置值可写成 `今日` / `ow 今日` / `/ow 今日`。
+            """
+        raw = str(self.config.get('bare_ow_default_command', '') or '').strip()
+        if not raw:
+            return ''
+        name = raw.lstrip('/').strip()
+        if name.lower().startswith('ow'):
+            name = name[2:].strip()
+        name = re.sub(r'\s+', ' ', name)
+        if not name:
+            return ''
+        full = f'ow {name}'
+        return full if full in self._ensure_full_adapt_map() else ''
+
     def _starts_with_known_command(self, text: str) -> bool:
         """判断文本(已去除前导斜杠)是否以某个已注册指令名开头，用于避免把指令误判为战网ID绑定。"""
         t = text.strip()
@@ -2917,6 +2956,37 @@ class OverstatsPlugin(Star):
         """守望先锋国服数据查询（/ow 帮助 查看全部指令）"""
         pass
 
+    # 裸 `ow`（指令组名单独出现）不走 AstrBot 核心的「参数不足 → 打印整棵指令树」：
+    # 那条提示会把每条子指令的整篇 docstring 都打出来，长到没法看，而且用户想要的多半
+    # 只是某条常用指令。这里给 ow 指令组挂一个自定义过滤器，拦下裸 `ow`，改由
+    # bare_ow_command 处理（执行「裸 ow 默认指令」配置，没配就回一句短提示）。
+    if hasattr(ow_root, 'parent_group') and hasattr(ow_root.parent_group, 'add_custom_filter'):
+        ow_root.parent_group.add_custom_filter(_BareOwGroupFilter(False))
+
+    @filter.regex(r'^/?[oO][wW]\s*$')
+    async def bare_ow_command(self, event: AstrMessageEvent):
+        """裸 `ow`（不带子指令）：执行配置的默认指令，未配置时回一句短提示。
+
+            默认指令由「基础 → 裸 ow 默认指令」决定（如 今日 / 本局 / 对局），只认业务指令：
+            管理类指令不在白名单内，避免裸 `ow` 绕过管理员权限。
+            """
+        if not event.is_at_or_wake_command:
+            return
+        target = self._resolve_bare_ow_command()
+        method = self._ensure_full_adapt_map().get(target) if target else None
+        if method is None:
+            yield event.plain_result(self._BARE_OW_HINT)
+            event.stop_event()
+            return
+        arg_names = self._get_cmd_param_names(method)
+        try:
+            async for r in method(event, *([''] * len(arg_names))):
+                yield r
+        except Exception as e:
+            logger.error(f'裸 ow 默认指令执行异常（{target}）: {e}')
+            yield self._plain_error_result(event, f'❌ 指令执行异常：{e}')
+        event.stop_event()
+
     @ow_root.group("管理")
     def ow_admin(self):
         """管理员指令：部署、后端运维、维护模式、封禁（部分需 Bot 管理员）"""
@@ -2929,12 +2999,10 @@ class OverstatsPlugin(Star):
 
     @ow_root.command('绑定')
     async def dashen_bind(self, event: AstrMessageEvent, bnet_id: str = ''):
-        """绑定战网账号，格式：ow 绑定 Player#12345。
-
-        bnet_id 必须带默认值：否则用户发送「ow 绑定」不带参数时，
-        AstrBot 核心会直接回复技术化的「必要参数缺失。该指令完整参数: bnet_id(str)」，
-        插件自身的友好提示（features/binding.dashen_bind）反而没有机会执行。
-        """
+        """绑定战网账号，格式：ow 绑定 Player#12345。"""
+        # bnet_id 必须带默认值：否则用户发送「ow 绑定」不带参数时，
+        # AstrBot 核心会直接回复技术化的「必要参数缺失。该指令完整参数: bnet_id(str)」，
+        # 插件自身的友好提示（features/binding.dashen_bind）反而没有机会执行。
         async for r in features_binding.dashen_bind(self, event, bnet_id):
             yield r
 
@@ -3192,16 +3260,14 @@ class OverstatsPlugin(Star):
     @filter.permission_type(filter.PermissionType.ADMIN)
     @ow_admin.command('测试多图2')
     async def multi_image_test_by_url(self, event: AstrMessageEvent):
-        """多图测试2：走「URL 直传」发送测试图片。
-
-        与「多图测试」的区别：本指令不经过 AstrBot 的图片发送分支（该分支固定以
-        file_data(base64) 上传），而是把图片落盘为插件侧静态服务链接，再直接调
-        QQ 开放接口 /v2/{groups|users}/.../files 以 url 上传，最后由 botpy 用原消息
-        msg_id 做被动回复。链路失败时自动回退到原有的 base64 发送。
-
-        本指令不受 image_url_upload_enabled 开关限制（用于验证链路）；多图固定串行，
-        结果文案不含图片直链，避免向用户暴露服务器公网地址。
-        """
+        """多图测试2：走「URL 直传」发送测试图片（不受图片链接发送开关限制）。"""
+        # 与「多图测试」的区别：本指令不经过 AstrBot 的图片发送分支（该分支固定以
+        # file_data(base64) 上传），而是把图片落盘为插件侧静态服务链接，再直接调
+        # QQ 开放接口 /v2/{groups|users}/.../files 以 url 上传，最后由 botpy 用原消息
+        # msg_id 做被动回复。链路失败时自动回退到原有的 base64 发送。
+        # 多图固定串行；结果文案不含图片直链，避免向用户暴露服务器公网地址。
+        # 注意：这段说明只是注释，不写回 docstring——docstring 会进 AstrBot 的
+        # 指令树/帮助输出，多行长文会把提示撑得很长。
         if not self._is_qq_official(event):
             yield self._plain_error_result(event, '❌ 多图测试2 仅支持 QQ 官方机器人（需直连 QQ 开放接口）')
             return
@@ -3264,6 +3330,7 @@ class OverstatsPlugin(Star):
 📰 ➤ <qqbot-cmd-input text="ow 活动 " show="活动" reference="false" /> ➤ <qqbot-cmd-input text="ow 更新 " show="更新" reference="false" />latest/small/big
 🎁 ➤ 段位关键词：青铜/白银/黄金/白金/钻石/大师/宗师/英杰
 💡 大部分指令都可以带 战网id 参数，查询对应的数据，无需重新绑定
+💡 只发 <qqbot-cmd-input text="ow" show="ow" reference="false" /> 会执行「基础 → 裸 ow 默认指令」里配置的那条指令（默认 帮助）
 💡 发送 <qqbot-cmd-input text="ow 全部 " show="全部" reference="false" /> 可查看完整指令清单，<qqbot-cmd-input text="ow 管理 帮助 " show="管理帮助" reference="false" /> 可查看管理员指令。
 """
 
@@ -3272,15 +3339,13 @@ class OverstatsPlugin(Star):
 
     @ow_root.command('取图')
     async def get_cached_image(self, event: AstrMessageEvent):
-        """补发本地缓存中未过期图片（群聊回复超时未收到时使用）。
-
-        群聊回复 msg_id 过期会导致图片投递失败，但图片已在本地生成并缓存；用户稍后 @机器人
-        发送「获取图片」即可取回此前因超时未送达的**最近一张**图片。
-        注意：发送成功的图片会被立即删除（见 _discard_sent_images），因此缓存里实际只留存
-        发送失败的图片，「获取图片」可补发。
-        补发只读已存文件（_send_cached_image_result），不重复落盘、不重复登记索引，
-        故不会因反复补发把同一图片追加进索引、占满每用户配额。
-        """
+        """补发本地缓存中未过期图片（群聊回复超时未收到时使用）。"""
+        # 群聊回复 msg_id 过期会导致图片投递失败，但图片已在本地生成并缓存；用户稍后 @机器人
+        # 发送「取图」即可取回此前因超时未送达的最近一张图片。
+        # 注意：发送成功的图片会被立即删除（见 _discard_sent_images），因此缓存里实际只留存
+        # 发送失败的图片，「取图」可补发。
+        # 补发只读已存文件（_send_cached_image_result），不重复落盘、不重复登记索引，
+        # 故不会因反复补发把同一图片追加进索引、占满每用户配额。
         user_key = self._user_key(event)
         # list_alive 已按「保留期内 + 文件真实存在」过滤；这里直接取，无需在同一时刻再 stat 一遍
         cached = self._get_user_all_images(user_key)

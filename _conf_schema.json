@@ -115,6 +115,12 @@
         "hint": "用户发了本插件没有的命令时，回一份常用指令速查并说明没匹配上。只对查询指令生效，管理类指令不打扰。",
         "default": false
       },
+      "bare_ow_default_command": {
+        "description": "裸 ow 默认指令",
+        "type": "string",
+        "hint": "群里只发 ow（不带子指令）时执行哪条指令，写中文名即可，如 今日 / 本局 / 对局 / 数据 / 帮助；不写 ow 前缀。留空则只回一句「参数不足」的短提示。只认普通查询指令，管理类指令填了不生效。",
+        "default": "帮助"
+      },
       "progress_style": {
         "description": "处理中的回复格式",
         "type": "string",

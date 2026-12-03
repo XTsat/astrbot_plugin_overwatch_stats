@@ -165,6 +165,7 @@
 | 账号批量导入（`dashen_accounts_bulk`） | text | — | 账号很多时粘贴 JSON 或每行 `name,role_id,token`，与列表按 role_id 合并 |
 | 群内裸发也能查（`direct_message_handling_enabled`） | bool | `true` | 群里直接发战网 ID / 单局数字也能触发查询；只 @ 机器人不会回复，要发指令（如 `ow 帮助`）才响应 |
 | 认不出指令时给提示（`unmatched_cmd_guide_enabled`） | bool | `false` | 收到本插件没有的指令时回一份常用速查 |
+| 裸 ow 默认指令（`bare_ow_default_command`） | string | `帮助` | 群里只发 `ow`（不带子指令）时执行哪条指令，写中文名即可（如 `今日`／`本局`／`对局`）；留空则只回一句「参数不足」的短提示 |
 | 处理中的回复格式（`progress_style`） | string | `emoji` | 贴表情（默认）/ 文字 / 不回复中间步骤 / 按钮（QQ 官方可点） |
 
 #### 怎么拿 role_id 和 token
