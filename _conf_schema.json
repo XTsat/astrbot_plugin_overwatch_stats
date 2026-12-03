@@ -31,9 +31,28 @@
       "auto_install": {
         "description": "启动时自动准备后端",
         "type": "bool",
-        "hint": "auto 模式专用。开着：插件加载时发现后端缺代码或缺环境，就自动下载依赖并拉起来；已经装好则只负责启动。关掉：全部交给管理员执行 /ow 管理 部署。",
+        "hint": "auto 模式专用。开着：插件加载时后端缺代码或缺环境就自动下载依赖并拉起来，已经装好则只负责启动；上次自动安装失败后不再自动重试（避免每次保存配置都重跑一遍下载），改用下面的「立即下载并部署后端」。关掉：全部交给管理员执行 /ow 管理 部署。",
         "obvious_hint": true,
         "default": true,
+        "condition": {
+          "deploy_mode": "auto"
+        }
+      },
+      "backend_install_now": {
+        "description": "立即下载并部署后端（保存即开始）",
+        "type": "bool",
+        "hint": "auto 模式专用。打开并保存配置，插件就在后台克隆代码、建虚拟环境、装依赖并启动，不用发指令；结束后本开关自动关闭（成功或失败都关），结果显示在下面的「后端状态」里。后端已就绪或已有部署在跑时，打开只会被自动关掉，不会重复下载。",
+        "obvious_hint": true,
+        "default": false,
+        "condition": {
+          "deploy_mode": "auto"
+        }
+      },
+      "backend_state": {
+        "description": "后端状态（插件自动维护）",
+        "type": "string",
+        "hint": "插件在页面加载与「立即下载并部署后端」结束时自动写入，仅供查看：未部署 / 部署中… / 已就绪 / 已就绪（未填大神账号）/ 已停止 / 部署失败：原因。手动修改会在下次写入时被覆盖。",
+        "default": "未部署",
         "condition": {
           "deploy_mode": "auto"
         }
@@ -41,7 +60,7 @@
       "dashen_accounts": {
         "description": "大神账号",
         "type": "template_list",
-        "hint": "至少加一条：名称随便写，role_id 是数字，token 是那串长令牌。账号越多，能同时扛的查询越多；只有一个账号就加一条即可。获取方式见 README 的「怎么拿 role_id 和 token」。",
+        "hint": "名称随便写，role_id 是数字，token 是那串长令牌。可以先部署后端、之后再来填：没填时后端照样能起来，只有查战绩会提示补账号。账号越多，能同时扛的查询越多。获取步骤见 README 的「怎么拿 role_id 和 token」或 docs/Faststart.md。",
         "obvious_hint": true,
         "templates": {
           "account": {
@@ -319,7 +338,7 @@
             "description": "锐评用的模型",
             "type": "string",
             "_special": "select_provider",
-            "hint": "留空＝自动使用 AstrBot 当前的对话模型。也可以在这里指定一个专用模型。仅支持 OpenAI 兼容的服务商。",
+            "hint": "留空＝自动使用 AstrBot 当前的对话模型。也可以在这里指定一个专用模型。",
             "obvious_hint": true,
             "default": ""
           },

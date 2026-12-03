@@ -7,15 +7,15 @@ deploy / start / stop / restart / update / status 等高层接口，
 from __future__ import annotations
 
 import asyncio
-import logging
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
-from . import config_writer, git_ops, process_runner, uninstaller, venv_ops
+from astrbot.api import logger
 
-logger = logging.getLogger("astrbot")
+from . import config_writer, git_ops, process_runner, uninstaller, venv_ops
 
 # 部署状态常量
 STATE_IDLE = "idle"                # 未部署
@@ -24,11 +24,30 @@ STATE_RUNNING = "running"          # 后端运行中
 STATE_STOPPED = "stopped"          # 已手动停止
 STATE_FAILED = "failed"            # 部署或运行失败
 
+# 配置页「后端状态」字段的展示文案：AstrBot 配置页没有按钮与只读文本控件，
+# 「立即下载」只能做成一次性 bool 开关、结果只能写进插件自己维护的字符串字段。
+UI_STATE_UNDEPLOYED = "未部署"
+UI_STATE_STOPPED = "已停止"
+UI_STATE_DEPLOYING = "部署中…"
+UI_STATE_READY = "已就绪"
+UI_STATE_READY_NO_ACCOUNT = "已就绪（未填大神账号）"
+UI_STATE_FAILED_PREFIX = "部署失败："
+_UI_STATE_REASON_MAX = 120
+
 # AstrBot 默认 PyPI 镜像源
 _DEFAULT_PYPI_INDEX = "https://mirrors.aliyun.com/pypi/simple/"
 
 # 读取文件尾部时单次最多读取的字节数（避免大日志文件整体载入内存）
 _TAIL_READ_BYTES = 256 * 1024
+
+
+def _clip_reason(text: str, limit: int = _UI_STATE_REASON_MAX) -> str:
+    """把失败原因压成一行短文案，塞进配置页的「后端状态」字段。
+
+    完整原因仍在日志里；配置页一行字段只放得下这么多，换行会把输入框撑开。
+    """
+    compact = " ".join(str(text).split())
+    return compact if len(compact) <= limit else compact[:limit] + "…"
 
 
 def _read_tail_lines(path: Path, lines: int) -> list[str]:
@@ -104,16 +123,26 @@ class DeployManager:
         plugin_data_dir: str | Path,
         config: dict,
         context=None,
+        raw_config: Mapping[str, object] | None = None,
     ):
         """
         Args:
             plugin_data_dir: 插件数据目录（data/plugin_data/<插件标识>/）
-            config: AstrBot 插件配置字典
+            config: 拍平后的插件配置字典（叶子 key → 值）
             context: AstrBot Context 对象（用于读取全局 pypi 镜像源配置与 KV 存储）
+            raw_config: 未拍平的 AstrBotConfig，用于把「立即下载」开关与后端状态
+                回写到配置页；缺失时（离线脚本）回写自动跳过
         """
         self._data_dir = Path(plugin_data_dir)
         self._config = config
         self._context = context
+        self._raw_config = raw_config
+        # 回写配置与部署共用事件循环，单独一把锁避免两次回写互相覆盖
+        self._config_write_lock = asyncio.Lock()
+        # 「后端状态」字段的当前值（初值来自上次回写的配置）
+        self._ui_state = str(self._config.get("backend_state", "") or "").strip()
+        # 配置页「立即下载并部署后端」开关在本次加载时是否被打开
+        self._install_requested = bool(self._config.get("backend_install_now", False))
 
         # 部署目录：data/plugin_data/<插件标识>/overstats_backend/
         self._backend_dir = self._data_dir / "overstats_backend"
@@ -171,6 +200,11 @@ class DeployManager:
         return str(self._config.get("backend_repo_url", "https://github.com/AddOneSecondL/Overstats.git"))
 
     @property
+    def has_dashen_accounts(self) -> bool:
+        """是否填了真实可用的大神账号（占位账号不算）。"""
+        return config_writer.has_valid_accounts(self._config)
+
+    @property
     def is_backend_ready(self) -> bool:
         """auto 模式下后端是否已安装并正在运行（轻量检查，不发起 git/HTTP）。"""
         return (
@@ -178,6 +212,97 @@ class DeployManager:
             and venv_ops.exists(self._venv_dir)
             and self._runner.is_alive
         )
+
+    # ------------------------------------------------------------------ #
+    # 配置页回写（一次性开关 + 状态字段）
+    # ------------------------------------------------------------------ #
+
+    def _is_deployed(self) -> bool:
+        """后端代码与虚拟环境是否都已就位（不检查进程）。"""
+        return (self._backend_dir / "run.py").exists() and venv_ops.exists(self._venv_dir)
+
+    def _basic_config_group(self) -> dict | None:
+        """定位 schema 的「基础」组，回写装在这一组里。
+
+        配置对象通常还是分组的；离线脚本或测试桩传入拍平结构时退回顶层，
+        两条路径都能写，回写失败也不会影响部署本身。非 dict（未注入）返回 None。
+        """
+        raw = self._raw_config
+        if not isinstance(raw, dict):
+            return None
+        group = raw.get("基础")
+        if isinstance(group, dict):
+            return group
+        return raw
+
+    def _ui_state_for_runtime(self, *, keep_failure: bool) -> str:
+        """按运行状态推出配置页该显示的后端状态。
+
+        ``keep_failure`` 为真时保留上次自动安装写下的失败原因：本实例还没跑过
+        部署，不能把「部署失败」洗成「未部署」，否则用户看不到原因、也会触发
+        每次保存配置都重跑一遍下载。
+        """
+        if self._state == STATE_FAILED and self._last_error:
+            return UI_STATE_FAILED_PREFIX + _clip_reason(self._last_error)
+        if self._state == STATE_DEPLOYING:
+            return UI_STATE_DEPLOYING
+        if self.is_backend_ready:
+            if not config_writer.has_valid_accounts(self._config):
+                return UI_STATE_READY_NO_ACCOUNT
+            return UI_STATE_READY
+        if self._is_deployed():
+            return UI_STATE_STOPPED
+        if keep_failure and self._ui_state.startswith(UI_STATE_FAILED_PREFIX):
+            return self._ui_state
+        return UI_STATE_UNDEPLOYED
+
+    async def _write_back_config(
+        self,
+        *,
+        install_now: bool | None = None,
+        state: str | None = None,
+    ) -> None:
+        """把一次性开关与状态字段写回插件配置（值未变化时不落盘）。
+
+        配置页保存配置会热重载插件，所以「立即下载」只能做成「打开开关 + 保存」
+        再由插件在加载时读到 True 后自己关掉；结果写进 ``backend_state`` 供用户
+        在同一个页面看到，不用去翻日志。
+        """
+        group = self._basic_config_group()
+        if group is None:
+            return
+
+        changed = False
+        if state is not None and state != self._ui_state:
+            group["backend_state"] = state
+            self._config["backend_state"] = state
+            self._ui_state = state
+            changed = True
+        if install_now is not None and bool(group.get("backend_install_now", False)) != install_now:
+            group["backend_install_now"] = install_now
+            self._config["backend_install_now"] = install_now
+            changed = True
+        if not changed:
+            return
+
+        raw = self._raw_config
+        saver_async = getattr(raw, "save_config_async", None)
+        saver_sync = getattr(raw, "save_config", None)
+        async with self._config_write_lock:
+            try:
+                if callable(saver_async):
+                    await saver_async()
+                elif callable(saver_sync):
+                    saver_sync()
+                else:
+                    # 裸 dict（离线脚本/测试桩）：没有持久化入口，跳过即可
+                    return
+            except (OSError, TypeError, ValueError) as e:
+                logger.warning(f"[OverstatsDeploy] 回写插件配置失败: {e}")
+
+    async def _sync_ui_state(self, *, keep_failure: bool = False) -> None:
+        """把当前后端状态回显到配置页的「后端状态」字段。"""
+        await self._write_back_config(state=self._ui_state_for_runtime(keep_failure=keep_failure))
 
     def resolve_base_url(self) -> str:
         """根据部署模式返回插件应使用的 base_url。
@@ -321,6 +446,9 @@ class DeployManager:
 
     async def get_status(self) -> DeployStatus:
         """获取当前部署状态快照。"""
+        # 顺手把状态同步到配置页字段：管理员/面板查状态时，页面上的「后端状态」
+        # 不会停在上一轮加载的旧值（值没变时不落盘）。
+        await self._sync_ui_state(keep_failure=True)
         # 尝试获取最新 commit hash
         commit = self._git_commit
         if self._backend_dir.exists() and (self._backend_dir / ".git").exists():
@@ -411,12 +539,13 @@ class DeployManager:
             logs: list[str] = []
 
             try:
-                # 1. 校验账号配置
+                # 1. 校验账号配置（缺账号不阻止部署：后端会先用占位账号启动，
+                #    查询时再提示去填；这样用户可以先装环境、后补账号）
                 ok, msg = config_writer.validate_accounts(self._config)
-                if not ok:
-                    self._set_state(STATE_FAILED, msg)
-                    return DeployResult(False, msg, logs, time.time() - start_time)
-                logs.append(f"[1/6] 账号校验: {msg}")
+                if ok:
+                    logs.append(f"[1/6] 账号校验: {msg}")
+                else:
+                    logs.append(f"[1/6] 账号校验: {msg}（先部署，填好账号后 /ow 管理 重启后端 生效）")
 
                 # 2. 检测 git
                 git_ok = await git_ops.check_git_available()
@@ -645,57 +774,132 @@ class DeployManager:
     # 自动启动 & 清理
     # ------------------------------------------------------------------ #
 
-    async def maybe_auto_start(self):
-        """auto 模式下按「自动安装后端」开关在插件加载时准备后端。
+    async def maybe_auto_start(self) -> None:
+        """插件加载时按配置页开关准备后端。
 
-        - 未部署（缺代码或虚拟环境）：自动执行完整 deploy（clone → venv → 依赖 →
-          配置 → 启动 → 健康检查），即「一键安装」；
-        - 已部署：直接 start，不重复拉取代码；
-        - 账号未填好时不发起安装（避免必然失败的克隆/装依赖），只记一行提示。
+        - 「立即下载并部署后端」被打开：跑一次显式部署（已部署则只启动），
+          结束后关掉开关并写回结果（见 ``_handle_install_request``）；
+        - 否则按「启动时自动准备后端」：未部署则完整部署，已部署只启动；
+        - 上次自动安装失败过就不再自动重试，等用户在配置页点「立即下载」——
+          否则每次保存配置（= 热重载插件）都会重跑一遍耗时数分钟的下载。
 
-        仅执行一次；关闭 auto_install 后完全跳过，由管理员执行 /ow 管理 部署。
+        仅执行一次；manual 模式什么都不做，由用户自己维护后端。
         """
         if self._auto_started:
             return
         self._auto_started = True
 
         if not self.is_auto_mode:
-            return
-        if not bool(self._config.get("auto_install", True)):
+            if self._install_requested:
+                logger.info(
+                    "[OverstatsDeploy] 当前是 manual 模式，「立即下载并部署后端」不执行（开关已关闭）"
+                )
+                await self._write_back_config(install_now=False)
             return
 
-        deployed = (self._backend_dir / "run.py").exists() and venv_ops.exists(self._venv_dir)
-        if not deployed:
-            ok, msg = config_writer.validate_accounts(self._config)
-            if not ok:
-                logger.info(
-                    "[OverstatsDeploy] 自动安装已开启，但大神账号未配置完整，跳过自动安装"
-                    f"（{msg}）"
-                )
-                return
+        if self._install_requested:
+            await self._handle_install_request()
+            return
+
+        last_failed = self._ui_state.startswith(UI_STATE_FAILED_PREFIX)
+        await self._sync_ui_state(keep_failure=True)
+        if not bool(self._config.get("auto_install", True)):
+            return
+        if last_failed and not self._is_deployed():
+            logger.info(
+                "[OverstatsDeploy] 上次自动安装失败，跳过自动重试"
+                "（在配置页点「立即下载并部署后端」可重试，详情看 /ow 管理 部署日志）"
+            )
+            return
+
+        if not self._is_deployed():
             logger.info("[OverstatsDeploy] 自动安装已开启，开始首次部署后端（耗时数分钟）...")
+            if not config_writer.has_valid_accounts(self._config):
+                logger.warning(
+                    "[OverstatsDeploy] 大神账号还没填，后端会先用占位账号启动；"
+                    "填好账号后执行 /ow 管理 重启后端 才会真正生效"
+                )
             try:
                 result = await self.deploy()
-                if result.success:
-                    logger.info(f"[OverstatsDeploy] 自动安装成功: {result.message}")
-                else:
-                    logger.warning(
-                        f"[OverstatsDeploy] 自动安装失败: {result.message}"
-                        "（可手动执行 /ow 管理 部署，详情看 /ow 管理 部署日志）"
-                    )
             except Exception as e:
                 logger.warning(f"[OverstatsDeploy] 自动安装异常: {e}（可手动执行 /ow 管理 部署）")
+                await self._sync_ui_state(keep_failure=True)
+                return
+            if result.success:
+                logger.info(f"[OverstatsDeploy] 自动安装成功: {result.message}")
+            else:
+                logger.warning(
+                    f"[OverstatsDeploy] 自动安装失败: {result.message}"
+                    "（可在配置页点「立即下载并部署后端」重试，详情看 /ow 管理 部署日志）"
+                )
+            await self._sync_ui_state(keep_failure=True)
             return
 
         logger.info("[OverstatsDeploy] 自动安装已开启，后端已就绪，自动启动...")
         try:
             result = await self.start()
-            if result.success:
-                logger.info(f"[OverstatsDeploy] 自动启动成功: {result.message}")
-            else:
-                logger.warning(f"[OverstatsDeploy] 自动启动失败: {result.message}（可手动执行 /ow 管理 部署）")
         except Exception as e:
             logger.warning(f"[OverstatsDeploy] 自动启动异常: {e}（可手动执行 /ow 管理 部署）")
+            await self._sync_ui_state(keep_failure=True)
+            return
+        if result.success:
+            logger.info(f"[OverstatsDeploy] 自动启动成功: {result.message}")
+        else:
+            logger.warning(f"[OverstatsDeploy] 自动启动失败: {result.message}（可手动执行 /ow 管理 部署）")
+        await self._sync_ui_state(keep_failure=True)
+
+    async def _handle_install_request(self) -> None:
+        """执行配置页「立即下载并部署后端」开关（一次性按钮语义）。
+
+        保存配置会热重载插件，配置页又没有按钮，所以把这个开关当按钮用：读到
+        True 就跑一次——已就绪只关开关，已部署只启动，否则完整部署。没填大神账号
+        也照跑（后端用占位账号起来，查询侧再提示补账号）。跑完无论成败都写回 False
+        与结果，失败原因压成一行写进「后端状态」，用户不用去翻日志。
+        """
+        try:
+            if self.is_backend_ready:
+                logger.info("[OverstatsDeploy] 立即部署：后端已在运行，只关闭开关")
+                await self._write_back_config(
+                    install_now=False,
+                    state=self._ui_state_for_runtime(keep_failure=True),
+                )
+                return
+
+            await self._write_back_config(state=UI_STATE_DEPLOYING)
+            if self._is_deployed():
+                logger.info("[OverstatsDeploy] 立即部署：代码与虚拟环境已就绪，只启动后端")
+                result = await self.start()
+            else:
+                if not config_writer.has_valid_accounts(self._config):
+                    logger.warning(
+                        "[OverstatsDeploy] 大神账号还没填，后端会先用占位账号启动；"
+                        "填好账号后执行 /ow 管理 重启后端 才会真正生效"
+                    )
+                logger.info("[OverstatsDeploy] 立即部署：开始克隆代码并安装依赖（耗时数分钟）...")
+                result = await self.deploy()
+
+            if result.success:
+                logger.info(f"[OverstatsDeploy] 立即部署完成：{result.message}")
+                await self._write_back_config(
+                    install_now=False,
+                    state=self._ui_state_for_runtime(keep_failure=True),
+                )
+            else:
+                logger.warning(f"[OverstatsDeploy] 立即部署失败：{result.message}")
+                await self._write_back_config(
+                    install_now=False,
+                    state=UI_STATE_FAILED_PREFIX + _clip_reason(result.message),
+                )
+        except asyncio.CancelledError:
+            # 部署途中又被保存配置触发了热重载：当前实例正在被终止，这里不 await
+            # 回写；开关保持 True，下次加载接着装（已 clone 的部分 deploy 会复用）。
+            raise
+        except Exception as e:
+            logger.warning(f"[OverstatsDeploy] 立即部署异常：{e}")
+            await self._write_back_config(
+                install_now=False,
+                state=UI_STATE_FAILED_PREFIX + _clip_reason(str(e)),
+            )
 
     async def cleanup(self):
         """插件卸载/停用时调用，停止后端进程。"""

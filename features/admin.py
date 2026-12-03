@@ -118,6 +118,9 @@ async def ow_deploy_status_cmd(plugin, event: AstrMessageEvent):
         lines.append(f"📂 后端目录: {status.backend_dir or '未部署'}")
         lines.append(f"🐍 虚拟环境: {('已创建' if status.venv_dir else '未创建')}")
         lines.append(f'🌿 Git 版本: {status.git_commit}')
+        lines.append(
+            '🔑 大神账号: ' + ('已配置' if plugin.deploy_manager.has_dashen_accounts else '未配置（查战绩前需要补上）')
+        )
         lines.append(f"⚙️ 进程状态: {('运行中 (PID=' + str(status.process_pid) + ')' if status.process_alive else '未运行')}")
         if status.last_deploy_time:
             deploy_time = datetime.fromtimestamp(status.last_deploy_time).strftime('%Y-%m-%d %H:%M:%S')

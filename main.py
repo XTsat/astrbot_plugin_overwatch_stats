@@ -362,7 +362,7 @@ class OverstatsPlugin(Star):
                 self.temp_image_dir.mkdir(parents=True, exist_ok=True)
             else:
                 self.temp_image_dir = None
-        self.deploy_manager = DeployManager(plugin_data_dir=self.plugin_data_dir, config=self.config, context=context)
+        self.deploy_manager = DeployManager(plugin_data_dir=self.plugin_data_dir, config=self.config, context=context, raw_config=config)
         self.base_url = self.deploy_manager.resolve_base_url()
         logger.info(f'[Overstats] 接入模式: {self.deploy_manager.mode}, base_url={self.base_url}')
         self.daily_prompt_state_file = self.plugin_data_dir / 'daily_group_prompt_state.json'
@@ -2099,8 +2099,22 @@ class OverstatsPlugin(Star):
             logger.warning(f'后端尚未就绪，跳过请求: {endpoint}')
             return (
                 None,
-                {'error': 'backend_not_ready', 'message': '后端尚未就绪：若已填好「基础」里的大神账号，首次自动安装/启动需要几分钟；进度见 /ow 管理 状态、/ow 管理 部署日志'},
+                {'error': 'backend_not_ready', 'message': '后端尚未就绪：首次自动安装/启动需要几分钟；进度见 /ow 管理 状态、/ow 管理 部署日志'},
                 'backend_not_ready',
+            )
+        # 后端起来了但还没填大神账号：占位账号取不到战绩数据，直接给可执行的提示。
+        # 只拦走大神接口的端点；商店、补丁说明、英雄资料这类不依赖账号的照常放行。
+        if (
+            _manager is not None
+            and _manager.is_auto_mode
+            and endpoint.startswith('/dashen-')
+            and not _manager.has_dashen_accounts
+        ):
+            logger.warning(f'未配置大神账号，跳过请求: {endpoint}')
+            return (
+                None,
+                {'error': 'dashen_account_missing', 'message': '还没填大神账号：后端已装好，但要在「基础 → 大神账号」填 role_id 和 token 才能查战绩（填完保存即生效）'},
+                'dashen_account_missing',
             )
         url = f'{base_url or self._resolve_backend_url()}{endpoint}'
         payload = payload or {}

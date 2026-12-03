@@ -14,6 +14,17 @@ from pathlib import Path
 
 logger = logging.getLogger("astrbot")
 
+# 上游后端在启动时就会校验 DASHEN_ACCOUNTS 非空（config/loader.py 的
+# _normalize_accounts），空列表直接抛 ValueError、进程起不来。所以「没填账号
+# 也能先部署」只能靠这个占位账号让服务先跑起来；它取不到任何数据，真实的
+# 查询会在插件侧被拦下并提示去填账号。
+PLACEHOLDER_ACCOUNT = {
+    "name": "placeholder",
+    "role_id": 1,
+    "token": "placeholder-fill-in-real-account",
+}
+
+
 # Overstats 默认配置文件的模板（与原项目 config/config.py 保持一致，
 # 仅占位值由本生成器动态填充）。
 _CONFIG_TEMPLATE = '''from __future__ import annotations
@@ -291,12 +302,10 @@ def _format_accounts(accounts: list[dict] | None) -> str:
     """将 template_list 形式的大神账号配置格式化为 Python 列表字面量。
 
     每个账号含 name/role_id/token。role_id 必须为正整数，token 必须非空。
+    一个有效账号都没有时写占位账号，让上游后端能先启动（见 PLACEHOLDER_ACCOUNT）。
     """
-    if not accounts:
-        return "[]"
-
     lines = ["["]
-    for acc in accounts:
+    for acc in accounts or []:
         if not isinstance(acc, dict):
             continue
         name = str(acc.get("name") or "account").strip() or "account"
@@ -311,6 +320,14 @@ def _format_accounts(accounts: list[dict] | None) -> str:
             continue
         # 用 repr 确保安全转义
         lines.append(f"    {{'name': {name!r}, 'role_id': {role_id}, 'token': {token!r}}},")
+
+    if len(lines) == 1:
+        logger.info("[OverstatsDeploy] 未配置大神账号，后端先用占位账号启动（查询会提示去填账号）")
+        lines.append(
+            f"    {{'name': {PLACEHOLDER_ACCOUNT['name']!r}, "
+            f"'role_id': {PLACEHOLDER_ACCOUNT['role_id']}, "
+            f"'token': {PLACEHOLDER_ACCOUNT['token']!r}}},"
+        )
     lines.append("]")
     return "\n".join(lines)
 
@@ -411,27 +428,37 @@ def write_config(backend_dir: str | Path, config: dict) -> tuple[bool, str]:
     return True, f"配置文件已写入: {config_file}"
 
 
+def _is_valid_account(acc: dict) -> bool:
+    """单条账号是否可用：role_id 为正整数且 token 非空。"""
+    try:
+        role_id = int(acc.get("role_id", 0))
+    except (TypeError, ValueError):
+        role_id = 0
+    return role_id > 0 and bool(str(acc.get("token") or "").strip())
+
+
+def has_valid_accounts(config: dict) -> bool:
+    """是否至少配置了一个真实可用的大神账号（占位账号不算）。"""
+    return any(
+        isinstance(acc, dict) and _is_valid_account(acc)
+        for acc in _collect_accounts(config)
+    )
+
+
 def validate_accounts(config: dict) -> tuple[bool, str]:
     """校验大神账号配置是否至少包含一个有效账号。
 
     合并面板账号列表与批量导入文本后，检查是否至少有一个有效账号。
+    缺账号不再阻止部署（后端先用占位账号起来），但返回 False 用于提示用户。
 
     Returns:
         (valid, message)
     """
-    all_accounts = _collect_accounts(config)
-
-    valid_count = 0
-    for acc in all_accounts:
-        if not isinstance(acc, dict):
-            continue
-        try:
-            role_id = int(acc.get("role_id", 0))
-        except (TypeError, ValueError):
-            role_id = 0
-        token = str(acc.get("token") or "").strip()
-        if role_id > 0 and token:
-            valid_count += 1
+    valid_count = sum(
+        1
+        for acc in _collect_accounts(config)
+        if isinstance(acc, dict) and _is_valid_account(acc)
+    )
 
     if valid_count == 0:
         return False, "还没有可用的大神账号：请在「基础 → 大神账号」添加一条，填好 role_id 和 token"
