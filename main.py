@@ -2483,7 +2483,7 @@ class OverstatsPlugin(Star):
         if self._full_adapt_map is not None:
             return self._full_adapt_map
         table = [
-            (['ow 菜单'], self.ow_help),
+            (['ow 帮助'], self.ow_help),
             (['ow 全部'], self.show_all_commands),
             (['ow 速查'], self.quick_guide_command),
             (['ow 绑定'], self.dashen_bind),
@@ -2544,7 +2544,7 @@ class OverstatsPlugin(Star):
             return self._full_cmd_map
         m = dict(self._ensure_full_adapt_map())
         extra = [
-            (['ow 管理 菜单'], self.admin_menu),
+            (['ow 管理 帮助'], self.admin_menu),
             (['ow 管理 测试多图'], self.multi_image_test),
             (['ow 管理 测试多图2'], self.multi_image_test_by_url),
             (['ow 管理 测试单图'], self.single_image_test),
@@ -2676,7 +2676,7 @@ class OverstatsPlugin(Star):
 💪 ➤ <qqbot-cmd-input text="ow 快速强度 " show="快速强度" reference="false" /> ➤ <qqbot-cmd-input text="ow 竞技强度 " show="竞技强度" reference="false" />
 ☁️ ➤ <qqbot-cmd-input text="ow 快速云图 " show="快速云图" reference="false" /> ➤ <qqbot-cmd-input text="ow 竞技云图 " show="竞技云图" reference="false" /> ➤ <qqbot-cmd-input text="ow 地图云图 " show="地图云图" reference="false" />
 📖 ➤ <qqbot-cmd-input text="ow 百科 " show="百科" reference="false" />英雄名 可选问题 ➤ <qqbot-cmd-input text="ow 威能 " show="威能" reference="false" />英雄名
-📋 全部功能 <qqbot-cmd-input text="ow 菜单 " show="ow 菜单" reference="false" />
+📋 全部功能 <qqbot-cmd-input text="ow 帮助 " show="ow 帮助" reference="false" />
 💡 必须<qqbot-cmd-input text=" " show="@机器人" reference="false"/>，不能复制纯文本识别不到
 💡 大部分指令都可以带 战网id 参数，查询对应的数据，无需重新绑定
 """
@@ -2856,7 +2856,7 @@ class OverstatsPlugin(Star):
     # ---------------- 指令集：全部指令统一挂在 /ow 下，避免与其它插件的裸指令冲突 ----------------
     @filter.command_group("ow")
     def ow_root(self):
-        """守望先锋国服数据查询（/ow 菜单 查看全部指令）"""
+        """守望先锋国服数据查询（/ow 帮助 查看全部指令）"""
         pass
 
     @ow_root.group("管理")
@@ -3101,7 +3101,7 @@ class OverstatsPlugin(Star):
         """展示完整指令清单（/ow 指令集）"""
         text = """📋 **【Overstats 完整指令清单】**（统一以 ow 开头，不带别称，避免与其它插件撞车）
 
-🔹 **基础：** /ow 菜单 · /ow 全部 · /ow 速查 · /ow 绑定 [战网ID] · /ow 取图
+🔹 **基础：** /ow 帮助 · /ow 全部 · /ow 速查 · /ow 绑定 [战网ID] · /ow 取图
 🔹 **战绩总结：** /ow 今日 · /ow 昨日 · /ow 本周 · /ow 赛季 [赛季号]
 🔹 **对局与玩家：** /ow 数据 [战网ID/模式] · /ow 对局 [战网ID] · /ow 单局 [序号] · /ow 同玩 ID1 ID2 · /ow 段位
 🔹 **强度与图表：** /ow 快速强度 · /ow 竞技强度 · /ow 快速云图 · /ow 竞技云图 · /ow 地图云图 · /ow 分布
@@ -3109,7 +3109,7 @@ class OverstatsPlugin(Star):
 🔹 **英雄资料：** /ow 百科 英雄名 [问题] · /ow 威能 英雄名 · /ow 英雄 英雄名 · /ow 对比 玩家1 玩家2 · /ow 猜猜
 🔹 **资讯：** /ow 商店 · /ow 皮肤 关键词 · /ow 赛事 · /ow 活动 · /ow 更新 latest/small/big · /ow banpick · /ow mappick
 🔹 **群配置（群主/管理员）：** /ow 群 配置 · /ow 群 适配开 [昵称] · /ow 群 适配精确 · /ow 群 适配关
-🔹 **管理员：** /ow 管理 菜单（部署、运维、维护、封禁全部入口）
+🔹 **管理员：** /ow 管理 帮助（部署、运维、维护、封禁全部入口）
 """
 
         yield event.plain_result(self._format_markdown_by_platform(event, text))
@@ -3191,10 +3191,10 @@ class OverstatsPlugin(Star):
         async for r in self._send_image_result(event, img_bytes, '单图测试'):
             yield r
 
-    @ow_root.command('菜单')
+    @ow_root.command('帮助')
     async def ow_help(self, event: AstrMessageEvent):
         """显示 Overstats 查询菜单，列出所有常用指令入口。"""
-        help_text = """📌 Overstats 查询菜单（所有指令都以 ow 开头）
+        help_text = """📌 Overstats 帮助（所有指令都以 ow 开头）
 
 🔗 ➤ <qqbot-cmd-input text="ow 绑定 " show="绑定" reference="false" />示例：ow 绑定 Player#12345
 📋 ➤ <qqbot-cmd-input text="ow 今日 " show="今日" reference="false" /> ➤ <qqbot-cmd-input text="ow 昨日 " show="昨日" reference="false" /> ➤ <qqbot-cmd-input text="ow 本周 " show="本周" reference="false" /> ➤ <qqbot-cmd-input text="ow 赛季 " show="赛季" reference="false" />可选赛季号（长图，约 1-2 分钟）
@@ -3208,7 +3208,7 @@ class OverstatsPlugin(Star):
 📰 ➤ <qqbot-cmd-input text="ow 更新 " show="更新" reference="false" />latest/small/big
 🎁 ➤ 段位关键词：青铜/白银/黄金/白金/钻石/大师/宗师/英杰
 💡 大部分指令都可以带 战网id 参数，查询对应的数据，无需重新绑定
-💡 发送 <qqbot-cmd-input text="ow 全部 " show="全部" reference="false" /> 可查看完整指令清单，<qqbot-cmd-input text="ow 管理 菜单 " show="管理菜单" reference="false" /> 可查看管理员指令。
+💡 发送 <qqbot-cmd-input text="ow 全部 " show="全部" reference="false" /> 可查看完整指令清单，<qqbot-cmd-input text="ow 管理 帮助 " show="管理帮助" reference="false" /> 可查看管理员指令。
 """
 
         yield event.plain_result(self._format_markdown_by_platform(event, help_text))
@@ -3584,14 +3584,14 @@ class OverstatsPlugin(Star):
         async for r in features_config.full_adapt_disable(self, event):
             yield r
 
-    @ow_admin.command('菜单')
+    @ow_admin.command('帮助')
     async def admin_menu(self, event: AstrMessageEvent):
         """管理员维护指令菜单（仅 Bot 管理员或群主/群管理员可用）"""
         if not self._is_group_admin(event):
             yield event.plain_result("⚠️ 此命令仅限 Bot 管理员或群主/群管理员使用")
             return
 
-        text = """🛠️ 管理员维护指令菜单（统一以 ow 管理 开头）
+        text = """🛠️ 管理员维护指令帮助（统一以 ow 管理 开头）
 
 🔧 **维护管理：**
 • <qqbot-cmd-input text="ow 管理 维护 " show="维护 内容" reference="false" /> 开启维护模式（如：ow 管理 维护 服务升级中，暂停服务）
