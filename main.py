@@ -3574,8 +3574,9 @@ class OverstatsPlugin(Star):
         async for r in self._run_with_cmd_slot(event, lambda: features_charts.map_treemap(self, event, arg1, arg2)):
             yield r
 
+    # 参数一律给默认值（见下方的原因），缺参数时由 handler 给出人话提示。
     @ow_root.command('威能')
-    async def ow_hero_perk(self, event: AstrMessageEvent, hero_name: str):
+    async def ow_hero_perk(self, event: AstrMessageEvent, hero_name: str = ''):
         """提取指定英雄的核心威能、机制数据图。"""
         async for r in self._run_with_cmd_slot(event, lambda: features_charts.ow_hero_perk(self, event, hero_name)):
             yield r
@@ -3592,14 +3593,16 @@ class OverstatsPlugin(Star):
         async for r in self._run_with_cmd_slot(event, lambda: features_charts.ow_hero_pick(self, event, arg1, arg2, arg3)):
             yield r
 
+    # 参数一律给默认值：框架对「必填参数缺失」会直接抛「必要参数缺失。该指令完整参数: …」，
+    # 用户看到的是框架原文而不是插件给的用法提示——点帮助里的按钮只会插进指令名本身，必踩。
     @ow_root.command('省榜')
-    async def ow_rank_leaderboard(self, event: AstrMessageEvent, province: str, role: str):
+    async def ow_rank_leaderboard(self, event: AstrMessageEvent, province: str = '', role: str = ''):
         """获取指定地区的大神天梯省榜（位置：tank / dps / healer / open）。"""
         async for r in self._run_with_cmd_slot(event, lambda: features_info.ow_rank_leaderboard(self, event, province, role)):
             yield r
 
     @ow_root.command('绝活榜')
-    async def ow_hero_leaderboard(self, event: AstrMessageEvent, province: str, hero: str, arg3: str = ''):
+    async def ow_hero_leaderboard(self, event: AstrMessageEvent, province: str = '', hero: str = '', arg3: str = ''):
         """获取指定地区特定英雄的大神专精绝活榜（可选开放队列模式）。"""
         async for r in self._run_with_cmd_slot(event, lambda: features_info.ow_hero_leaderboard(self, event, province, hero, arg3)):
             yield r
