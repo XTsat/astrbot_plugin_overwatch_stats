@@ -2941,7 +2941,7 @@ class OverstatsPlugin(Star):
     @filter.platform_adapter_type(filter.PlatformAdapterType.QQOFFICIAL | filter.PlatformAdapterType.QQOFFICIAL_WEBHOOK | filter.PlatformAdapterType.AIOCQHTTP)
     @filter.event_message_type(filter.EventMessageType.PRIVATE_MESSAGE | filter.EventMessageType.GROUP_MESSAGE)
     async def handle_direct_text_events(self, event: AstrMessageEvent):
-        """处理直接发送的战网 ID、单局数字、绑定指令，以及纯@时返回快速指南。
+        """处理直接发送的战网 ID、单局数字、绑定指令；纯 @（含引用/图片 + @）不响应，只认指令。
 
             兼容 QQ 官方机器人（qq_official / qq_official_webhook）与普通 QQ 机器人（aiocqhttp）。
             群聊中必须真实@机器人才会响应（排除 QQ 官方占位@[At:qq_official]，防止误触发），私聊放行。
@@ -2963,11 +2963,8 @@ class OverstatsPlugin(Star):
                 return
         if is_group:
             await self._ensure_group_config_loaded()
-        if hasattr(event, 'is_at_or_wake_command') and event.is_at_or_wake_command:
-            if not msg or msg.isspace():
-                yield event.plain_result(self._get_quick_guide(event))
-                event.stop_event()
-                return
+        # 空正文一律不响应：纯 @机器人、只发唤醒词、引用+@、图片+@ 的 message_str 都是空串，
+        # 插件只对明确的指令动作响应，这些交给机器人自己的对话流程，不再回快速指南
         if not msg:
             return
         # ponytail: 原生 @filter.command 已匹配该事件（斜杠指令），交给原生处理器，避免重复响应
@@ -3087,8 +3084,7 @@ class OverstatsPlugin(Star):
                 return
             cmd_text = msg[len(prefix):].strip()
             if not cmd_text:
-                yield event.plain_result(self._get_quick_guide(event))
-                event.stop_event()
+                # 只有「@昵称」而没有指令内容：不响应，插件只对指令动作触发
                 return
         if cmd_text.isdigit() and 0 < int(cmd_text) <= 20:
             async for r in self.dashen_match_detail(event, arg1=str(int(cmd_text))):

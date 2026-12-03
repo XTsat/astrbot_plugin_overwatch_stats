@@ -163,7 +163,7 @@
 | 后端状态（`backend_state`） | string | `未部署` | 插件自动维护，仅供查看：未部署 / 部署中… / 已就绪 / 已停止 / 部署失败：原因 |
 | 大神账号（`dashen_accounts`） | template_list | — | 备注、role_id、token；可以装完后端再填，填完保存即生效；账号多可多填几条 |
 | 账号批量导入（`dashen_accounts_bulk`） | text | — | 账号很多时粘贴 JSON 或每行 `name,role_id,token`，与列表按 role_id 合并 |
-| 群内裸发也能查（`direct_message_handling_enabled`） | bool | `true` | 群里直接发战网 ID / 单局数字也能触发查询 |
+| 群内裸发也能查（`direct_message_handling_enabled`） | bool | `true` | 群里直接发战网 ID / 单局数字也能触发查询；只 @ 机器人不会回复，要发指令（如 `ow 帮助`）才响应 |
 | 认不出指令时给提示（`unmatched_cmd_guide_enabled`） | bool | `false` | 收到本插件没有的指令时回一份常用速查 |
 | 处理中的回复格式（`progress_style`） | string | `emoji` | 贴表情（默认）/ 文字 / 不回复中间步骤 / 按钮（QQ 官方可点） |
 

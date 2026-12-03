@@ -105,7 +105,7 @@
       "direct_message_handling_enabled": {
         "description": "群内裸发也能查",
         "type": "bool",
-        "hint": "开着时，群里直接发 Player#12345 或单局数字会被当成查询，纯 @ 机器人会回一条操作提示。QQ 官方机器人要求真实 @，不会误触。",
+        "hint": "开着时，群里直接发 Player#12345 或单局数字会被当成查询；只 @ 机器人（含引用 / 图片 + @）不回任何内容，要发指令才响应。QQ 官方机器人要求真实 @，不会误触。",
         "obvious_hint": true,
         "default": true
       },
