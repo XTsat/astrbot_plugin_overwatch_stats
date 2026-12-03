@@ -133,16 +133,32 @@ class AstrBotPlatformAdapter:
 
     # ── 文本格式化 ────────────────────────────────────────────
 
-    def format_text(self, event: Any, text: str) -> str:
-        """QQ 官方保留并对标签 urlencode；其他平台剥离标签转为纯文本。"""
+    def format_text(self, event: Any, text: str, wake_prefix: str = "") -> str:
+        """QQ 官方保留并对标签 urlencode；其他平台剥离标签转为纯文本。
+
+        唤醒前缀只补在 QQ 官方标签的 `text` 上：它是用户点击按钮后插进输入框的原文，
+        没有前缀发出去就是一条普通消息，AstrBot 不会当指令派发（群里更是毫无反应）。
+        `show` 只是展示文案，保持原样。
+        """
         if self.is_qq_official(event):
+            prefix = (wake_prefix or "").strip()
+
+            def _wake(cmd: str) -> str:
+                """给指令文本补唤醒前缀；已带前缀、或纯占位（空白）的保持原样。"""
+                if not prefix or not cmd.strip():
+                    return cmd
+                stripped = cmd.lstrip()
+                if stripped.startswith(prefix):
+                    return cmd
+                return cmd[: len(cmd) - len(stripped)] + prefix + stripped
+
             text = _TAG_INPUT.sub(
-                lambda m: f'<qqbot-cmd-input text="{urllib.parse.quote(m.group(1))}" '
+                lambda m: f'<qqbot-cmd-input text="{urllib.parse.quote(_wake(m.group(1)))}" '
                           f'show="{urllib.parse.quote(m.group(2))}" reference="false" />',
                 text,
             )
             text = _TAG_ENTER.sub(
-                lambda m: f'<qqbot-cmd-enter text="{urllib.parse.quote(m.group(1))}" />', text
+                lambda m: f'<qqbot-cmd-enter text="{urllib.parse.quote(_wake(m.group(1)))}" />', text
             )
             return text
 

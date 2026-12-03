@@ -28,8 +28,12 @@ class PlatformPort(Protocol):
         """发送者 ID（用于 @ 与用户级缓存键）。"""
         ...
 
-    def format_text(self, event: Any, text: str) -> str:
-        """按平台处理文本：QQ 官方保留并编码 <qqbot-cmd-input> 标签，其余平台剥离标签。"""
+    def format_text(self, event: Any, text: str, wake_prefix: str = '') -> str:
+        """按平台处理文本：QQ 官方保留并编码 <qqbot-cmd-input> 标签，其余平台剥离标签。
+
+        wake_prefix 是 AstrBot 的唤醒前缀（如 `/`）：QQ 官方标签的 text 是点击后插进
+        输入框的原文，缺了它发出去只是普通消息，不会被当成指令派发。
+        """
         ...
 
     async def set_progress_reaction(self, event: Any, status: str) -> bool:

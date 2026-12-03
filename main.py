@@ -2077,14 +2077,35 @@ class OverstatsPlugin(Star):
 
         return await asyncio.to_thread(_read)
 
+    def _wake_prefix(self) -> str:
+        """AstrBot 的唤醒前缀（`wake_prefix`，默认 `/`），点击按钮插入的文本要带上它。
+
+            群里的按钮只是把文本塞进输入框，用户回车发出去时既没有真实 @、也没有唤醒
+            前缀，AstrBot 不会当指令派发（实测「ow 绑定」发出去毫无反应，必须写成
+            「/ow 绑定」）。读不到配置时返回空串，保持原样不硬塞。
+            """
+        try:
+            raw = self.context.get_config().get('wake_prefix', '')
+        except Exception as exc:
+            logger.debug(f'[Overstats] 读取唤醒前缀失败，按钮文本不带前缀: {exc}')
+            return ''
+        if isinstance(raw, (list, tuple)):
+            for item in raw:
+                text = str(item or '').strip()
+                if text:
+                    return text
+            return ''
+        return str(raw or '').strip()
+
     def _format_markdown_by_platform(self, event: AstrMessageEvent, text: str) -> str:
         """
             根据平台环境动态处理文本：
-            如果是 QQ 官方机器人：保留标签并对 text 和 show 属性进行 urlencode
+            如果是 QQ 官方机器人：保留标签并对 text 和 show 属性进行 urlencode，
+                并给标签 text 补上唤醒前缀（wake_prefix），否则点按钮发出去的只是普通消息
             如果是其他机器人：剥离 <qqbot-cmd-input> 和 <qqbot-cmd-enter> 标签，将其转化为普通文本格式
             ——具体实现见 core/platform/astrbot.py
             """
-        return self._platform.format_text(event, text)
+        return self._platform.format_text(event, text, wake_prefix=self._wake_prefix())
 
     @staticmethod
     def _is_retryable_backend_error(status: int, error_data) -> bool:
