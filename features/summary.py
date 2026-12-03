@@ -128,3 +128,59 @@ async def dashen_week(plugin, event: AstrMessageEvent, bnet_id: str = ''):
                 yield plugin._plain_error_result(event, f'❌ {err_msg}')
     finally:
         await plugin._finalize_business_status_prompt(prompt_token, success, cmd_name='周度总结', error_code=err_code)
+
+
+async def dashen_season_report(plugin, event: AstrMessageEvent, arg1: str = '', arg2: str = ''):
+    """赛季总结长图：整赛季的战绩、英雄与段位变化汇总。
+
+    与今日/昨日/周总结不同，赛季报告走 `dashen-summary/season/image`，上游要求
+    直接传 token + 数字 role_id（它自己不做战网 ID 解析），所以这里取插件已配置
+    的大神账号来调用；多账号时用第一条。
+    """
+    positional, kw = plugin._extract_keywords([arg1, arg2])
+    season = None
+    for item in positional:
+        if item.isdigit():
+            season = int(item)
+            break
+
+    account = plugin._first_dashen_account()
+    if account is None:
+        _gate = await plugin._maintenance_gate(event)
+        if _gate:
+            yield _gate
+            return
+        yield plugin._plain_error_result(
+            event,
+            '❌ 赛季总结需要用到「基础 → 大神账号」里的 role_id 和 token，当前还没填。\n'
+            '填好保存后重试即可，取法见 README 的「怎么拿 role_id 和 token」。',
+        )
+        return
+
+    season_label = f'S{season}' if season else '本赛季'
+    status_text, prompt_token, _maintenance_stop = await plugin._prepare_business_status_prompt(
+        event, f'📅 正在生成 {season_label} 赛季总结，耗时较长（约 1-2 分钟）...'
+    )
+    if status_text:
+        yield event.plain_result(status_text)
+    if _maintenance_stop:
+        return
+
+    payload: dict = {'token': account['token'], 'role_id': account['role_id']}
+    if season:
+        payload['season'] = season
+    success = False
+    err_code = ''
+    try:
+        img_bytes, error_data, err_code = await plugin._fetch_image(
+            '/dashen-summary/season/image', payload, timeout=900
+        )
+        if img_bytes:
+            success = True
+            async for r in plugin._send_image_result(event, img_bytes, '赛季总结'):
+                yield r
+        else:
+            err_msg = error_data.get('message') if error_data else '获取赛季总结失败。'
+            yield plugin._plain_error_result(event, f'❌ {err_msg}')
+    finally:
+        await plugin._finalize_business_status_prompt(prompt_token, success, cmd_name='赛季总结', error_code=err_code)

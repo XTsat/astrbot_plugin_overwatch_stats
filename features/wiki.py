@@ -78,3 +78,47 @@ async def ow_hero_compare(
                 yield plugin._plain_error_result(event, f'❌ {err_msg}')
     finally:
         await plugin._finalize_business_status_prompt(prompt_token, success, cmd_name='英雄对比', error_code=err_code)
+
+
+async def ow_hero_wiki(plugin, event: AstrMessageEvent, hero: str = '', question: str = ''):
+    """英雄维基：查询英雄的机制/玩法资料图，可附带一个具体问题。
+
+    上游 `ow-hero-wiki` 需要英雄名（中文/英文均可）；question 可选，给了就让
+    后端针对该问题组织答案，不给则出通用资料卡。
+    """
+    hero = (hero or '').strip()
+    question = (question or '').strip()
+    if not hero:
+        _gate = await plugin._maintenance_gate(event)
+        if _gate:
+            yield _gate
+            return
+        yield plugin._plain_error_result(
+            event,
+            '❌ 请输入英雄名称，如：ow 百科 安娜\n也可以再带一个问题，如：ow 百科 安娜 怎么玩',
+        )
+        return
+
+    status_text, prompt_token, _maintenance_stop = await plugin._prepare_business_status_prompt(
+        event, f'📖 正在查询 {hero} 的英雄资料{"：" + question if question else ""}'
+    )
+    if status_text:
+        yield event.plain_result(status_text)
+    if _maintenance_stop:
+        return
+    payload = {'hero': hero}
+    if question:
+        payload['question'] = question
+    success = False
+    err_code = ''
+    try:
+        img_bytes, error_data, err_code = await plugin._fetch_image('/ow-hero-wiki/image', payload)
+        if img_bytes:
+            success = True
+            async for r in plugin._send_image_result(event, img_bytes, '英雄百科'):
+                yield r
+        else:
+            err_msg = error_data.get('message') if error_data else f'未能找到英雄【{hero}】的资料。'
+            yield plugin._plain_error_result(event, f'❌ {err_msg}')
+    finally:
+        await plugin._finalize_business_status_prompt(prompt_token, success, cmd_name='英雄百科', error_code=err_code)

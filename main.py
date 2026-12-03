@@ -1515,6 +1515,24 @@ class OverstatsPlugin(Star):
         """统一的 ID 解析失败提示文案，修改 id_resolve_error_hint 即可全局生效"""
         return f'❌ {prefix}：{self.id_resolve_error_hint}'
 
+    def _first_dashen_account(self) -> dict | None:
+        """取配置里的第一条有效大神账号（role_id 为正整数且 token 非空）。
+
+        赛季总结这类上游接口要求直接传 token + role_id，不做战网 ID 解析，只能用
+        插件自己配置的账号；多账号场景取第一条即可，上游对账号没有偏好。
+        """
+        for acc in self.config.get('dashen_accounts', []) or []:
+            if not isinstance(acc, dict):
+                continue
+            try:
+                role_id = int(acc.get('role_id', 0))
+            except (TypeError, ValueError):
+                continue
+            token = str(acc.get('token') or '').strip()
+            if role_id > 0 and token:
+                return {'role_id': role_id, 'token': token}
+        return None
+
     def _bnet_err(self, cmd: str, event: AstrMessageEvent | None = None) -> str:
         """ponytail: 10 处重复的战网ID必填错误提示，统一收敛到此"""
         at_qq = event.get_extra('overstats_at_unbound') if event is not None else None
@@ -2472,6 +2490,7 @@ class OverstatsPlugin(Star):
             (['ow 今日'], self.dashen_today),
             (['ow 昨日'], self.dashen_yesterday),
             (['ow 本周'], self.dashen_week),
+            (['ow 赛季'], self.dashen_season_report),
             (['ow 数据'], self.dashen_profile),
             (['ow 对局'], self.dashen_match),
             (['ow 单局'], self.dashen_match_detail),
@@ -2481,7 +2500,9 @@ class OverstatsPlugin(Star):
             (['ow 竞技强度'], self.competitive_strength),
             (['ow 快速云图'], self.quick_hero_treemap),
             (['ow 竞技云图'], self.competitive_hero_treemap),
+            (['ow 地图云图'], self.map_treemap),
             (['ow 威能'], self.ow_hero_perk),
+            (['ow 百科'], self.ow_hero_wiki),
             (['ow 英雄'], self.ow_hero_pick),
             (['ow 商店'], self.ow_shop),
             (['ow 赛事'], self.ow_esports),
@@ -2650,10 +2671,11 @@ class OverstatsPlugin(Star):
         text = header + """📌 Overstats 快速指南
 
 🔗 ➤ <qqbot-cmd-input text="ow 绑定 " show="绑定" reference="false" />示例：ow 绑定 Player#12345
-📊 ➤ <qqbot-cmd-input text="ow 今日 " show="今日" reference="false" /> ➤ <qqbot-cmd-input text="ow 昨日 " show="昨日" reference="false" /> ➤ <qqbot-cmd-input text="ow 本周 " show="本周" reference="false" />
+📊 ➤ <qqbot-cmd-input text="ow 今日 " show="今日" reference="false" /> ➤ <qqbot-cmd-input text="ow 昨日 " show="昨日" reference="false" /> ➤ <qqbot-cmd-input text="ow 本周 " show="本周" reference="false" /> ➤ <qqbot-cmd-input text="ow 赛季 " show="赛季" reference="false" />
 📈 ➤ <qqbot-cmd-input text="ow 数据 " show="数据" reference="false" /> ➤ <qqbot-cmd-input text="ow 对局 " show="对局" reference="false" /> ➤ <qqbot-cmd-input text="ow 单局 " show="单局" reference="false" />
 💪 ➤ <qqbot-cmd-input text="ow 快速强度 " show="快速强度" reference="false" /> ➤ <qqbot-cmd-input text="ow 竞技强度 " show="竞技强度" reference="false" />
-☁️ ➤ <qqbot-cmd-input text="ow 快速云图 " show="快速云图" reference="false" /> ➤ <qqbot-cmd-input text="ow 竞技云图 " show="竞技云图" reference="false" />
+☁️ ➤ <qqbot-cmd-input text="ow 快速云图 " show="快速云图" reference="false" /> ➤ <qqbot-cmd-input text="ow 竞技云图 " show="竞技云图" reference="false" /> ➤ <qqbot-cmd-input text="ow 地图云图 " show="地图云图" reference="false" />
+📖 ➤ <qqbot-cmd-input text="ow 百科 " show="百科" reference="false" />英雄名 可选问题 ➤ <qqbot-cmd-input text="ow 威能 " show="威能" reference="false" />英雄名
 📋 全部功能 <qqbot-cmd-input text="ow 菜单 " show="ow 菜单" reference="false" />
 💡 必须<qqbot-cmd-input text=" " show="@机器人" reference="false"/>，不能复制纯文本识别不到
 💡 大部分指令都可以带 战网id 参数，查询对应的数据，无需重新绑定
@@ -3080,11 +3102,11 @@ class OverstatsPlugin(Star):
         text = """📋 **【Overstats 完整指令清单】**（统一以 ow 开头，不带别称，避免与其它插件撞车）
 
 🔹 **基础：** /ow 菜单 · /ow 全部 · /ow 速查 · /ow 绑定 [战网ID] · /ow 取图
-🔹 **战绩总结：** /ow 今日 · /ow 昨日 · /ow 本周
+🔹 **战绩总结：** /ow 今日 · /ow 昨日 · /ow 本周 · /ow 赛季 [赛季号]
 🔹 **对局与玩家：** /ow 数据 [战网ID/模式] · /ow 对局 [战网ID] · /ow 单局 [序号] · /ow 同玩 ID1 ID2 · /ow 段位
-🔹 **强度与图表：** /ow 快速强度 · /ow 竞技强度 · /ow 快速云图 · /ow 竞技云图 · /ow 分布
+🔹 **强度与图表：** /ow 快速强度 · /ow 竞技强度 · /ow 快速云图 · /ow 竞技云图 · /ow 地图云图 · /ow 分布
 🔹 **排行榜：** /ow 省榜 省份 位置 · /ow 绝活榜 省份 英雄
-🔹 **英雄资料：** /ow 威能 英雄名 · /ow 英雄 英雄名 · /ow 对比 玩家1 玩家2 · /ow 猜猜
+🔹 **英雄资料：** /ow 百科 英雄名 [问题] · /ow 威能 英雄名 · /ow 英雄 英雄名 · /ow 对比 玩家1 玩家2 · /ow 猜猜
 🔹 **资讯：** /ow 商店 · /ow 皮肤 关键词 · /ow 赛事 · /ow 活动 · /ow 更新 latest/small/big · /ow banpick · /ow mappick
 🔹 **群配置（群主/管理员）：** /ow 群 配置 · /ow 群 适配开 [昵称] · /ow 群 适配精确 · /ow 群 适配关
 🔹 **管理员：** /ow 管理 菜单（部署、运维、维护、封禁全部入口）
@@ -3175,12 +3197,12 @@ class OverstatsPlugin(Star):
         help_text = """📌 Overstats 查询菜单（所有指令都以 ow 开头）
 
 🔗 ➤ <qqbot-cmd-input text="ow 绑定 " show="绑定" reference="false" />示例：ow 绑定 Player#12345
-📋 ➤ <qqbot-cmd-input text="ow 今日 " show="今日" reference="false" /> ➤ <qqbot-cmd-input text="ow 昨日 " show="昨日" reference="false" /> ➤ <qqbot-cmd-input text="ow 本周 " show="本周" reference="false" />
+📋 ➤ <qqbot-cmd-input text="ow 今日 " show="今日" reference="false" /> ➤ <qqbot-cmd-input text="ow 昨日 " show="昨日" reference="false" /> ➤ <qqbot-cmd-input text="ow 本周 " show="本周" reference="false" /> ➤ <qqbot-cmd-input text="ow 赛季 " show="赛季" reference="false" />可选赛季号（长图，约 1-2 分钟）
 📊 ➤ <qqbot-cmd-input text="ow 数据 " show="数据" reference="false" /> ➤ <qqbot-cmd-input text="ow 对局 " show="对局" reference="false" />可选英雄名/序号 ➤ <qqbot-cmd-input text="ow 单局 " show="单局" reference="false" />数字 可选英雄名 锐评开/锐评关/全员关
 📈 ➤ <qqbot-cmd-input text="ow 快速强度 " show="快速强度" reference="false" />可选对局数 ➤ <qqbot-cmd-input text="ow 竞技强度 " show="竞技强度" reference="false" />可选对局数 ➤ <qqbot-cmd-input text="ow 分布 " show="分布" reference="false" />可选 快速/竞技 段位
-🗺️ ➤ <qqbot-cmd-input text="ow 快速云图 " show="快速云图" reference="false" /> ➤ <qqbot-cmd-input text="ow 竞技云图 " show="竞技云图" reference="false" /> ➤ <qqbot-cmd-input text="ow 段位 " show="段位" reference="false" />
+🗺️ ➤ <qqbot-cmd-input text="ow 快速云图 " show="快速云图" reference="false" /> ➤ <qqbot-cmd-input text="ow 竞技云图 " show="竞技云图" reference="false" /> ➤ <qqbot-cmd-input text="ow 地图云图 " show="地图云图" reference="false" /> ➤ <qqbot-cmd-input text="ow 段位 " show="段位" reference="false" />
 🏆 ➤ <qqbot-cmd-input text="ow 省榜 " show="省榜" reference="false" />省份 位置 ➤ <qqbot-cmd-input text="ow 绝活榜 " show="绝活榜" reference="false" />省份 英雄 开放
-⚔️ ➤ <qqbot-cmd-input text="ow 威能 " show="威能" reference="false" />英雄名 ➤ <qqbot-cmd-input text="ow 英雄 " show="英雄" reference="false" />英雄名 快速/竞技 段位 ➤ <qqbot-cmd-input text="ow banpick " show="banpick" reference="false" />可选 快速/竞技 段位 ➤ <qqbot-cmd-input text="ow mappick " show="mappick" reference="false" />
+⚔️ ➤ <qqbot-cmd-input text="ow 百科 " show="百科" reference="false" />英雄名 可选问题 ➤ <qqbot-cmd-input text="ow 威能 " show="威能" reference="false" />英雄名 ➤ <qqbot-cmd-input text="ow 英雄 " show="英雄" reference="false" />英雄名 快速/竞技 段位 ➤ <qqbot-cmd-input text="ow banpick " show="banpick" reference="false" />可选 快速/竞技 段位 ➤ <qqbot-cmd-input text="ow mappick " show="mappick" reference="false" />
 📚 ➤ <qqbot-cmd-input text="ow 对比 " show="对比" reference="false" />玩家1 玩家2 可选英雄/模式/赛季 ➤ <qqbot-cmd-input text="ow 猜猜 " show="猜猜" reference="false" />可选题型
 🌍 ➤ <qqbot-cmd-input text="ow 同玩 " show="同玩" reference="false" />ID1 ID2 ➤ <qqbot-cmd-input text="ow 商店 " show="商店" reference="false" /> ➤ <qqbot-cmd-input text="ow 皮肤 " show="皮肤" reference="false" /> ➤ <qqbot-cmd-input text="ow 赛事 " show="赛事" reference="false" /> ➤ <qqbot-cmd-input text="ow 活动 " show="活动" reference="false" />
 📰 ➤ <qqbot-cmd-input text="ow 更新 " show="更新" reference="false" />latest/small/big
@@ -3260,6 +3282,12 @@ class OverstatsPlugin(Star):
         async for r in self._run_with_cmd_slot(event, lambda: features_summary.dashen_week(self, event, bnet_id)):
             yield r
 
+    @ow_root.command('赛季')
+    async def dashen_season_report(self, event: AstrMessageEvent, arg1: str = '', arg2: str = ''):
+        """生成整赛季的总结长图（战绩、英雄、段位变化），耗时较长。"""
+        async for r in self._run_with_cmd_slot(event, lambda: features_summary.dashen_season_report(self, event, arg1, arg2)):
+            yield r
+
     @ow_root.command('数据')
     async def dashen_profile(self, event: AstrMessageEvent, arg1: str = '', arg2: str = ''):
         """查看玩家详情卡片（支持 快速/竞技 模式）。"""
@@ -3314,10 +3342,22 @@ class OverstatsPlugin(Star):
         async for r in self._run_with_cmd_slot(event, lambda: features_charts.competitive_hero_treemap(self, event, arg1, arg2)):
             yield r
 
+    @ow_root.command('地图云图')
+    async def map_treemap(self, event: AstrMessageEvent, arg1: str = '', arg2: str = ''):
+        """统计本赛季打过的地图，按场次占比生成矩形树图。"""
+        async for r in self._run_with_cmd_slot(event, lambda: features_charts.map_treemap(self, event, arg1, arg2)):
+            yield r
+
     @ow_root.command('威能')
     async def ow_hero_perk(self, event: AstrMessageEvent, hero_name: str):
         """提取指定英雄的核心威能、机制数据图。"""
         async for r in self._run_with_cmd_slot(event, lambda: features_charts.ow_hero_perk(self, event, hero_name)):
+            yield r
+
+    @ow_root.command('百科')
+    async def ow_hero_wiki(self, event: AstrMessageEvent, arg1: str = '', arg2: str = ''):
+        """查询英雄机制/玩法资料图，可再带一个问题。"""
+        async for r in self._run_with_cmd_slot(event, lambda: features_wiki.ow_hero_wiki(self, event, arg1, arg2)):
             yield r
 
     @ow_root.command('英雄')

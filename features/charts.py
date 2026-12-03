@@ -239,3 +239,43 @@ async def get_rank_distribution(plugin, event: AstrMessageEvent, arg1: str = '',
             yield plugin._plain_error_result(event, f'❌ {err_msg}')
     finally:
         await plugin._finalize_business_status_prompt(prompt_token, success, cmd_name='获取段位分布', error_code=err_code)
+
+
+async def map_treemap(plugin, event: AstrMessageEvent, arg1: str = '', arg2: str = ''):
+    """地图使用率云图：当前赛季打过的地图按场次占比出矩形树图。
+
+    与英雄云图（`dashen-hero-treemap`）同一套树图渲染，数据源是当前赛季对局。
+    """
+    positional, _kw = plugin._extract_keywords([arg1, arg2])
+    bnet_id = positional[0] if positional else ''
+    target_id = await plugin._get_bnet_id(event, bnet_id)
+    if not target_id:
+        _gate = await plugin._maintenance_gate(event)
+        if _gate:
+            yield _gate
+            return
+        yield plugin._plain_error_result(event, plugin._bnet_err('ow 地图云图', event))
+        return
+
+    status_text, prompt_token, _maintenance_stop = await plugin._prepare_business_status_prompt(
+        event, f'🗺️ 正在统计 {target_id} 本赛季的地图使用分布...'
+    )
+    if status_text:
+        yield event.plain_result(status_text)
+    if _maintenance_stop:
+        return
+    success = False
+    err_code = ''
+    try:
+        img_bytes, error_data, err_code = await plugin._fetch_image(
+            '/dashen-map-treemap/image', {'bnet_id': target_id}, timeout=600
+        )
+        if img_bytes:
+            success = True
+            async for r in plugin._send_image_result(event, img_bytes, '地图云图'):
+                yield r
+        else:
+            err_msg = error_data.get('message') if error_data else '无法获取地图使用分布。'
+            yield plugin._plain_error_result(event, f'❌ {err_msg}')
+    finally:
+        await plugin._finalize_business_status_prompt(prompt_token, success, cmd_name='地图云图', error_code=err_code)
