@@ -232,7 +232,7 @@ class _BareOwGroupFilter(filter.CustomFilter):
         return text.lower() != 'ow'
 
 
-@register("astrbot_plugin_overwatch_stats", "XTsat", "守望先锋国服战绩查询插件", "3.0.0")
+@register("astrbot_plugin_overwatch_stats", "XTsat", "守望先锋国服战绩查询插件", "3.1.0")
 class OverstatsPlugin(Star):
     """Overstats 全指令插件。
 
