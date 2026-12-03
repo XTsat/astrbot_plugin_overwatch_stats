@@ -134,7 +134,7 @@ async def dashen_match_detail(plugin, event: AstrMessageEvent, arg1: str = '', a
         if _gate:
             yield _gate
             return
-        yield plugin._plain_error_result(event, '❌ 请输入战网ID，如：ow 单局 Player#12345 1 \n或先使用 ow 绑定 战网ID，示例：ow 绑定 Player#12345')
+        yield plugin._plain_error_result(event, plugin._bnet_err('ow 单局', event).replace('Player#12345', 'Player#12345 1'))
         return
     # AI 锐评：
     # 1) 显式关键词（锐评 / 锐评开 / 锐评关）优先；

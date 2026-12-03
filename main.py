@@ -1515,8 +1515,14 @@ class OverstatsPlugin(Star):
         """统一的 ID 解析失败提示文案，修改 id_resolve_error_hint 即可全局生效"""
         return f'❌ {prefix}：{self.id_resolve_error_hint}'
 
-    def _bnet_err(self, cmd: str) -> str:
+    def _bnet_err(self, cmd: str, event: AstrMessageEvent | None = None) -> str:
         """ponytail: 10 处重复的战网ID必填错误提示，统一收敛到此"""
+        at_qq = event.get_extra('overstats_at_unbound') if event is not None else None
+        if at_qq:
+            return (
+                f'❌ 你 @ 的这位还没有绑定战网ID，没法替他查。\n'
+                f'让他先发「ow 绑定 战网ID」绑定一次，或者直接带上 ID：{cmd} Player#12345'
+            )
         return f'❌ 请输入战网ID，如：{cmd} Player#12345\n或先使用 绑定 战网ID，示例：绑定 Player#12345'
 
     async def _maintenance_gate(self, event: AstrMessageEvent):
@@ -1541,7 +1547,7 @@ class OverstatsPlugin(Star):
         m = await self._check_maintenance(event)
         if m:
             return '', event.plain_result(m)
-        err = self._bnet_err(cmd) + (f'\n{extra_hint}' if extra_hint else '')
+        err = self._bnet_err(cmd, event) + (f'\n{extra_hint}' if extra_hint else '')
         return '', self._plain_error_result(event, err)
 
     async def _prepare_business_status_prompt(self, event: AstrMessageEvent, base_text: str) -> tuple[str | None, str | None, bool]:
@@ -2746,6 +2752,16 @@ class OverstatsPlugin(Star):
 
     async def _get_bnet_id(self, event: AstrMessageEvent, input_id: str='') -> str:
         if input_id and input_id.strip():
+            at_qq = self._extract_at_qq(input_id)
+            if at_qq:
+                # @某人：查对方绑定的战网ID，不再回落到发送者自己的账号
+                target_id = await self._get_user_bind_id(at_qq)
+                if target_id:
+                    return target_id
+                # 记在事件上而不是实例上：同一实例会并发处理多条消息
+                event.set_extra('overstats_at_unbound', at_qq)
+                return ''
+
             clean_id = input_id.strip().lstrip('@')
             nickname = self._get_bot_nickname(event)
             if nickname and clean_id.lower().startswith(nickname.lower()):
@@ -2757,6 +2773,17 @@ class OverstatsPlugin(Star):
         user_id = event.get_sender_id()
         bind_id = await self._get_user_bind_id(user_id)
         return bind_id
+
+    @staticmethod
+    def _extract_at_qq(text: str) -> str:
+        """从 AstrBot 的 @ 文本里取出被 @ 的 QQ 号。
+
+        aiocqhttp 适配器把「非机器人」的 @ 拼进 message_str 时用的是
+        ` @昵称(QQ号) ` 这种形式（机器人自己被剥掉），所以参数里出现 `(数字)`
+        就说明用户 @ 了某人。返回空串表示不是 @ 形式。
+        """
+        match = re.search(r'@[^(\s]*\((\d{4,})\)', str(text or ''))
+        return match.group(1) if match else ''
 
     def _parse_treemap_args(self, arg1: str='', arg2: str='') -> tuple[str | None, str | None]:
         bnet_id = None
