@@ -1,9 +1,5 @@
-"""战绩总结类指令逻辑：今日 / 昨日 / 周度总结。"""
-import asyncio
-import logging
+"""战绩总结类指令逻辑：今日 / 昨日 / 周度总结 / 赛季总结。"""
 from astrbot.api.event import AstrMessageEvent
-
-logger = logging.getLogger("astrbot")
 
 
 async def dashen_today(plugin, event: AstrMessageEvent, bnet_id: str = ''):
@@ -150,6 +146,9 @@ async def dashen_season_report(plugin, event: AstrMessageEvent, arg1: str = '', 
     roleId 一律 401）。所以这里先解析出目标玩家的数字 roleId，再在已配置的大神
     账号里找 roleId 相同的那一条，用它的 token 调用——查谁就用谁的账号，绝不借用
     别的账号顶替，否则会把别人的赛季报告当成你要查的那个人发出去。
+
+    目标玩家的来源只有两种，都必须指向一个确定的人：发送者自己的绑定账号，或显式
+    带上的战网ID / @已绑定的人。解析不出身份就报错，不猜、也不回落到配置里的账号。
     """
     # 模式关键词要在 _extract_keywords 之前拦：那个函数会把「快速/竞技」收进 kw 里，
     # 之后再没人看它，等于静默丢弃。
@@ -174,8 +173,8 @@ async def dashen_season_report(plugin, event: AstrMessageEvent, arg1: str = '', 
             return
         yield plugin._plain_error_result(
             event,
-            '❌ 赛季总结需要用到「基础 → 大神账号」里的 role_id 和 token，当前还没填。\n'
-            '填好保存后重试即可，取法见 README 的「怎么拿 role_id 和 token」。',
+            '❌ 赛季总结需要「基础 → 大神账号」里的一条 role_id 和 token，当前还没填。\n'
+            '让 Bot 管理员填好保存后重试即可，取法见 README 的「怎么拿 role_id 和 token」。',
         )
         return
 
@@ -185,41 +184,41 @@ async def dashen_season_report(plugin, event: AstrMessageEvent, arg1: str = '', 
         yield plugin._plain_error_result(event, plugin._bnet_err('赛季总结', event))
         return
     if not target_id:
-        # 没指定玩家也没绑定：只有一条账号时它就是「我的账号」，没有歧义（本指令仅
-        # 管理员可用，不存在把账号主人的报告发给陌生人）；多条账号猜不出该查谁。
-        if len(accounts) > 1:
-            _gate = await plugin._maintenance_gate(event)
-            if _gate:
-                yield _gate
-                return
-            yield plugin._plain_error_result(
-                event,
-                '❌ 配置了多个大神账号，得说明查谁：/ow 赛季 战网ID [赛季号]\n'
-                '或先「ow 绑定 战网ID」绑定自己的账号。',
-            )
+        # 没指定玩家、也没绑定：谁都不认识就不该出图。这里既不能用配置里的第一条大神
+        # 账号顶替（那会把账号主人的赛季报告发给陌生人，还容易被当成自己的战绩），
+        # 也不能拿发送者的昵称去猜——直接要求先确认身份。
+        _gate = await plugin._maintenance_gate(event)
+        if _gate:
+            yield _gate
             return
-        account = accounts[0]
-        owner_label = str(account.get('name') or account.get('role_id'))
-    else:
-        role_id = await plugin._resolve_player_role_id(target_id)
-        if not role_id:
-            yield plugin._plain_error_result(
-                event,
-                f'❌ 没能从 {target_id} 解析出大神数字 ID，赛季总结出不了图。\n'
-                '确认战网ID的大小写和 # 后面的数字没写错；后端没就绪时也会解析失败。',
-            )
-            return
-        account = plugin._dashen_account_for_role(role_id)
-        if account is None:
-            configured = '、'.join(str(acc.get('name') or acc.get('role_id')) for acc in accounts)
-            yield plugin._plain_error_result(
-                event,
-                f'❌ 没有 {target_id} 自己的大神 token，赛季总结查不了别人的。\n'
-                f'这个接口要求 token 和玩家是同一个人，当前配置的账号是：{configured}。\n'
-                f'想查他，就在「基础 → 大神账号」补一条他的 role_id 和 token。',
-            )
-            return
-        owner_label = str(account.get('name') or target_id)
+        yield plugin._plain_error_result(
+            event,
+            '❌ 还不知道要查谁，赛季总结要先确定身份。\n'
+            '先发「ow 绑定 战网ID」绑定自己，或直接带 ID：/ow 赛季 战网ID [赛季号]',
+        )
+        return
+
+    role_id = await plugin._resolve_player_role_id(target_id)
+    if not role_id:
+        yield plugin._plain_error_result(
+            event,
+            f'❌ 没能从 {target_id} 解析出大神数字 ID，赛季总结出不了图。\n'
+            '确认战网ID的大小写和 # 后面的数字没写错；后端没就绪时也会解析失败。',
+        )
+        return
+    account = plugin._dashen_account_for_role(role_id)
+    if account is None:
+        configured = '、'.join(str(acc.get('name') or acc.get('role_id')) for acc in accounts)
+        yield plugin._plain_error_result(
+            event,
+            f'❌ {target_id} 的赛季总结还查不了：这个接口要求 token 与玩家是同一个人，'
+            f'而「大神账号」里没有他这条（他的大神 ID 是 {role_id}）。\n'
+            f'当前已配置：{configured}\n'
+            f'让 Bot 管理员在「基础 → 大神账号」补一条 role_id = {role_id} 的账号后重试；'
+            f'@别人查也是同一个条件，对方自己得有一条。',
+        )
+        return
+    owner_label = str(account.get('name') or target_id)
 
     season_label = f'S{season}' if season else '本赛季'
     status_text, prompt_token, _maintenance_stop = await plugin._prepare_business_status_prompt(
