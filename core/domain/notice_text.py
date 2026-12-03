@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 
-GET_IMAGE_TAG = '<qqbot-cmd-input text="获取图片 " show="获取图片" reference="false" />'
+GET_IMAGE_TAG = '<qqbot-cmd-input text="ow 取图 " show="获取图片" reference="false" />'
 
 # 战网 ID：Name#12345（兼容全角 ＃）
 _BNET_RE = re.compile(r"[A-Za-z0-9_\-]{2,16}[#＃]\d{4,8}")

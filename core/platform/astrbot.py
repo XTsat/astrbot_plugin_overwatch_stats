@@ -12,6 +12,7 @@ import urllib.parse
 from typing import Any
 
 import astrbot.api.message_components as Comp
+from astrbot.api import logger
 from astrbot.api.all import MessageChain
 
 from .port import PlatformPort
@@ -20,6 +21,16 @@ _TAG_INPUT = re.compile(
     r'<qqbot-cmd-input\s+text="([^"]+)"\s+show="([^"]+)"\s+reference="false"\s*/>'
 )
 _TAG_ENTER = re.compile(r'<qqbot-cmd-enter\s+text="([^"]+)"\s*/>')
+
+# 进度表情：set_msg_emoji_like 目前只有 OneBot(CQHTTP) 协议端提供。
+# 开始贴爱心，完成换 OK，失败换敲打——一次点击反馈替代整段文字，不刷屏。
+_ONEBOT_PLATFORMS = frozenset({'aiocqhttp'})
+_REACTION_TIMEOUT = 5.0
+_PROGRESS_REACTIONS = {
+    'start': ('66', '1'),
+    'done': ('124', '1'),
+    'fail': ('38', '1'),
+}
 
 
 class AstrBotPlatformAdapter:
@@ -70,6 +81,55 @@ class AstrBotPlatformAdapter:
             return str(event.get_sender_id())
         except Exception:
             return ""
+
+    # ── 进度反馈 ──────────────────────────────────────────────
+
+    async def set_progress_reaction(self, event: Any, status: str) -> bool:
+        """在触发命令的消息上贴进度表情（start / done / fail）。
+
+        只有 OneBot(CQHTTP) 群聊支持表情回应；私聊、QQ 官方与其它协议端一律返回
+        False，由调用方退回文字或按钮提示。贴表情失败不影响业务本身。
+        """
+        try:
+            if str(event.get_platform_name()) not in _ONEBOT_PLATFORMS:
+                return False
+            if event.is_private_chat():
+                return False
+        except Exception:
+            return False
+
+        reaction = _PROGRESS_REACTIONS.get(status)
+        message_id = getattr(getattr(event, 'message_obj', None), 'message_id', None)
+        if reaction is None or message_id is None:
+            return False
+        bot = getattr(event, 'bot', None)
+        call_action = getattr(bot, 'call_action', None) or getattr(
+            getattr(bot, 'api', None), 'call_action', None
+        )
+        if not callable(call_action):
+            return False
+
+        emoji_id, emoji_type = reaction
+        try:
+            resp = await asyncio.wait_for(
+                call_action(
+                    'set_msg_emoji_like',
+                    message_id=int(message_id),
+                    emoji_id=emoji_id,
+                    emoji_type=emoji_type,
+                    set=True,
+                ),
+                timeout=_REACTION_TIMEOUT,
+            )
+        except Exception as exc:  # 贴表情只是锦上添花
+            logger.warning(f'[Overstats] 进度贴表情失败，本次改用文字提示: {exc}')
+            return False
+
+        # 部分协议端不抛异常，只在响应里标 failed
+        if isinstance(resp, dict) and resp.get('status') == 'failed':
+            logger.warning(f'[Overstats] 进度贴表情失败，本次改用文字提示: {resp.get("wording") or resp.get("retcode")}')
+            return False
+        return True
 
     # ── 文本格式化 ────────────────────────────────────────────
 

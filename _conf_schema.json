@@ -2,7 +2,7 @@
   "基础": {
     "type": "object",
     "description": "基础",
-    "hint": "上手先看这里：后端怎么来、大神账号怎么填",
+    "hint": "上手先看这里：后端怎么来、账号怎么填、处理中怎么显示",
     "items": {
       "deploy_mode": {
         "description": "后端从哪里来",
@@ -14,10 +14,10 @@
           "auto",
           "manual"
         ],
-        "labels": {
-          "auto": "插件自己管（推荐）",
-          "manual": "我自己有后端"
-        }
+        "labels": [
+          "插件自己管（推荐）",
+          "我自己有后端"
+        ]
       },
       "overstats_api_url": {
         "description": "自带后端地址",
@@ -95,6 +95,25 @@
         "type": "bool",
         "hint": "用户发了本插件没有的命令时，回一份常用指令速查并说明没匹配上。只对查询指令生效，管理类指令不打扰。",
         "default": false
+      },
+      "progress_style": {
+        "description": "处理中的回复格式",
+        "type": "string",
+        "hint": "贴表情：在触发命令的消息上贴表情，开始爱心、完成 OK、失败锤子，不刷屏（默认）；文字：发一条「正在查询…」；不回复中间步骤：只等最终结果；按钮：发一句提示并带可点的「获取图片」按钮（QQ 官方机器人能直接点，其他平台显示为文字）。表情只有 OneBot 群聊支持，支持不了就自动改用文字。",
+        "obvious_hint": true,
+        "default": "emoji",
+        "options": [
+          "emoji",
+          "text",
+          "none",
+          "button"
+        ],
+        "labels": [
+          "贴表情",
+          "文字",
+          "不回复中间步骤",
+          "按钮"
+        ]
       }
     }
   },

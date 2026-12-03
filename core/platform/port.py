@@ -32,6 +32,10 @@ class PlatformPort(Protocol):
         """按平台处理文本：QQ 官方保留并编码 <qqbot-cmd-input> 标签，其余平台剥离标签。"""
         ...
 
+    async def set_progress_reaction(self, event: Any, status: str) -> bool:
+        """在触发命令的消息上贴进度表情（start / done / fail）；不支持时返回 False。"""
+        ...
+
 
 
     async def send_notice(self, event: Any, text: str, *, timeout: float = 15.0) -> None:

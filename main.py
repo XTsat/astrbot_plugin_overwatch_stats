@@ -341,6 +341,10 @@ class OverstatsPlugin(Star):
         self._cmd_notice_state: dict[int, tuple[float, asyncio.Event]] = {}
         self.id_resolve_error_hint = '未查询到id或者id错误，id严格区分大小写'
         self._save_image_locally = bool(self.config.get('save_image_locally', True))
+        # 中间步骤的回复样式：emoji=贴表情（默认）/ text=文字 / button=按钮 / none=不回复
+        self._progress_style = str(self.config.get('progress_style', 'emoji') or 'emoji').strip().lower()
+        if self._progress_style not in ('emoji', 'text', 'button', 'none'):
+            self._progress_style = 'emoji'
         try:
             plugin_name = getattr(self, 'name', '') or 'astrbot_plugin_overwatch_stats'
             self.plugin_data_dir = Path(get_astrbot_data_path()) / 'plugin_data' / plugin_name
@@ -1548,9 +1552,10 @@ class OverstatsPlugin(Star):
             注意：指令并发限流槽位已上移至 main.py handler 层（_run_with_cmd_slot）统一管理，
             本方法不再获取/释放槽位，仅负责维护模式与每日首次提示。
 
+            中间步骤样式由 progress_style 决定：
+            emoji=在命令消息上贴表情（贴不上退回文字）/ text=文字 / button=文字+取图按钮 / none=不回复。
             拥堵场景优化：若该指令已推送过含取图指引的提示且 msg_id 窗口已过期，
-            则状态提示注定被动回复失败（线上高峰期大量「msg_id 已过期」失败即来自此处），
-            此时返回 None 静默跳过——用户已持有取回方式，不必再发一条必然失败的消息。
+            则状态提示注定被动回复失败，此时返回 None 静默跳过。
             """
         await self._ensure_maintenance_loaded()
         if self._maintenance_state and self._maintenance_state.get('enabled'):
@@ -1558,11 +1563,20 @@ class OverstatsPlugin(Star):
                 pass
             else:
                 return (self._maintenance_state.get('content', '系统维护中'), None, True)
+        if self._progress_style == 'none':
+            return (None, None, False)
         if self._should_skip_status_prompt_for(event):
             return (None, None, False)
         need_release = False
         if not self._is_group_message(event):
-            return (self._format_markdown_by_platform(event, base_text), (None, need_release), False)
+            text = self._button_status_prompt() if self._progress_style == 'button' else base_text
+            return (self._format_markdown_by_platform(event, text), (None, need_release, None, False), False)
+
+        # 贴表情：先在命令消息上贴「开始」，成功后不再发文字；贴不上就退回文字。
+        if self._progress_style == 'emoji':
+            if await self._platform.set_progress_reaction(event, 'start'):
+                return (None, (None, need_release, event, True), False)
+
         await self._ensure_group_config_loaded()
         group_id = self._get_group_id(event)
         cfg = self._get_group_feature_config(group_id) if group_id else {'daily_prompt_skip': False, 'append_notice': True}
@@ -1575,35 +1589,51 @@ class OverstatsPlugin(Star):
                 self._ensure_daily_prompt_state_current_unlocked()
                 prompted_users = self.daily_prompt_state.setdefault('prompted_users', {})
                 if prompted_users.get(user_id) or user_id in self.daily_prompt_pending_users:
-                    return (None, (None, need_release), False)
+                    return (None, (None, need_release, None, False), False)
                 else:
                     self.daily_prompt_pending_users.add(user_id)
         # 状态提示里的 <qqbot-cmd-input> 只在 QQ 官方有意义；其他平台必须先剥成纯文本，
         # 否则群里会直接看到原始标签。notice 单独格式化，避免同一条文本被二次 urlencode。
-        prompt_text = self._format_markdown_by_platform(event, base_text)
+        if self._progress_style == 'button':
+            prompt_text = self._format_markdown_by_platform(event, self._button_status_prompt())
+        else:
+            prompt_text = self._format_markdown_by_platform(event, base_text)
         if daily_prompt_enabled and user_id:
             prompt_text = f'{prompt_text}\n{self.daily_group_prompt_suffix}'
         if append_notice_enabled and self._is_qq_group_message(event):
             notice = self._format_markdown_by_platform(event, self.daily_group_prompt_notice)
             if notice not in prompt_text:
                 prompt_text = f'{prompt_text}\n💡 {notice}'
-        prompt_token = (user_id if daily_prompt_enabled and user_id else None, need_release)
+        prompt_token = (user_id if daily_prompt_enabled and user_id else None, need_release, None, False)
         return (prompt_text, prompt_token, False)
+
+    @staticmethod
+    def _button_status_prompt() -> str:
+        """按钮模式的中间提示：一句短话 + 可点的「获取图片」按钮（调用方负责按平台格式化）。"""
+        return f'⏳ 正在查询…超时后可发 {GET_IMAGE_TAG} 补发'
 
     async def _finalize_business_status_prompt(self, reservation_user_id, success: bool, cmd_name: str='', error_code: str=''):
         """释放每日提示预留并记录指令统计。
 
-            reservation_user_id 可以是 str|None 或 (str|None, bool)（兼容旧调用方，忽略 bool）。
+            reservation_user_id 可以是 str|None 或 (str|None, bool[, event, used_reaction])（兼容旧调用方）。
             cmd_name 可选，传入后将自动记录到监控采集器。
             注意：限流槽位释放已上移至 handler 层（_run_with_cmd_slot），此处不再处理。
             """
         daily_user_id: str | None = None
+        reaction_event = None
+        used_reaction = False
         if isinstance(reservation_user_id, tuple):
-            daily_user_id = reservation_user_id[0]
+            daily_user_id = reservation_user_id[0] if reservation_user_id else None
+            if len(reservation_user_id) > 3:
+                reaction_event = reservation_user_id[2]
+                used_reaction = bool(reservation_user_id[3])
         else:
             daily_user_id = reservation_user_id
         if cmd_name and self.monitor:
             asyncio.ensure_future(self.monitor.record_command(cmd_name, success, error_code=error_code))
+        # 贴表情模式：把「开始」换成完成/失败反馈；贴不上也不影响业务结果
+        if used_reaction and reaction_event is not None:
+            await self._platform.set_progress_reaction(reaction_event, 'done' if success else 'fail')
         if not daily_user_id:
             return
         async with self.file_lock:

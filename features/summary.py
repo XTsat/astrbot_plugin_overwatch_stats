@@ -31,10 +31,12 @@ async def dashen_today(plugin, event: AstrMessageEvent, bnet_id: str = ''):
             async for r in plugin._send_image_result(event, img_bytes, '今日总结'):
                 yield r
         elif error_data and error_data.get('error') == 'summary_empty' and (error_data.get('details', {}).get('scope') == 'today'):
-            yield event.plain_result(plugin._format_markdown_by_platform(
-                event,
-                f'ℹ️ {target_id} 在过去的 24 小时内没有对局记录，尝试生成<qqbot-cmd-input text="昨日总结 " show="昨日总结" reference="false" />...',
-            ))
+            # 「不回复中间步骤」模式下连这句回退提示也省掉，只留最终结果/错误
+            if plugin._progress_style != 'none':
+                yield event.plain_result(plugin._format_markdown_by_platform(
+                    event,
+                    f'ℹ️ {target_id} 在过去的 24 小时内没有对局记录，尝试生成<qqbot-cmd-input text="昨日总结 " show="昨日总结" reference="false" />...',
+                ))
             img_bytes, error_data, err_code = await plugin._fetch_image('/dashen-summary/yesterday/image', {'bnet_id': target_id})
             if img_bytes:
                 success = True
