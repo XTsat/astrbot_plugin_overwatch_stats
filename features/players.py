@@ -101,7 +101,12 @@ async def dashen_match(plugin, event: AstrMessageEvent, arg1: str = '', arg2: st
 
 
 async def dashen_match_detail(plugin, event: AstrMessageEvent, arg1: str = '', arg2: str = '', arg3: str = ''):
-    """查看指定序号的单局多图详细战绩（可加 锐评开/锐评关/全员关 控制开关）。"""
+    """查看指定序号的单局详细战绩。
+
+    默认出多图（主战绩图 + 英雄详细图，可加 锐评开/锐评关/全员关 控制）；
+    加「简」只出主战绩图——上游 detail/image 就是这个用途，单张比多图省一半流量、
+    出图也快，适合只想看双方数据面板的场景。
+    """
     CMD = '单局详细'
     banned, ban_remain = await plugin._check_violation_ban(event, CMD)
     if banned:
@@ -152,8 +157,10 @@ async def dashen_match_detail(plugin, event: AstrMessageEvent, arg1: str = '', a
     allow_analyze, used_count, ai_review_blocked, ai_review_limit = await plugin._ai_review_limit_check(event, want_analyze)
     analyze = allow_analyze
 
+    panel_only = bool(kw.get('panel_only', False))
     hero_hint = f'（英雄：{hero}）' if hero else ''
-    base_prompt = f'⏳ 正在拉取 {target_id} 第 {index + 1} 局的<qqbot-cmd-input text="单局详细 " show="单局详细" reference="false" />{hero_hint}多图详细战绩，可用参数：战网id 序号 英雄名 查询别人。'
+    scope_hint = '主战绩面板' if panel_only else '多图详细战绩'
+    base_prompt = f'⏳ 正在拉取 {target_id} 第 {index + 1} 局的<qqbot-cmd-input text="单局详细 " show="单局详细" reference="false" />{hero_hint}{scope_hint}，可用参数：战网id 序号 英雄名 简。'
     if ai_review_blocked:
         base_prompt += f'（今日 AI 锐评次数已用完（{used_count}/{ai_review_limit}），本次仅出图不评价）'
     status_text, prompt_token, _maintenance_stop = await plugin._prepare_business_status_prompt(event, base_prompt)
@@ -164,6 +171,28 @@ async def dashen_match_detail(plugin, event: AstrMessageEvent, arg1: str = '', a
     payload = {'bnet_id': target_id, 'index': str(index), 'limit': '20', 'include_fight': True, 'include_previous_season': True, 'show_all_heroes': kw.get('show_all_heroes', True), 'analyze': analyze}
     if hero:
         payload['hero'] = hero
+
+    if panel_only:
+        # 只要主战绩图：上游 detail/image 直接返回这一张，不必走 replies 再多传两张
+        success = False
+        err_code = ''
+        try:
+            img_bytes, error_data, err_code = await plugin._fetch_image(
+                '/dashen-match/detail/image', payload
+            )
+            if img_bytes:
+                success = True
+                async for r in plugin._send_image_result(event, img_bytes, CMD):
+                    yield r
+            else:
+                err_msg = error_data.get('message') if error_data else '未能生成该单局的主战绩图。'
+                yield plugin._plain_error_result(event, f'❌ {err_msg}')
+        finally:
+            await plugin._finalize_business_status_prompt(
+                prompt_token, success, cmd_name=CMD, error_code=err_code
+            )
+        return
+
     url = f'{plugin._resolve_backend_url()}/dashen-match/detail/replies'
     success = False
     err_code = ''

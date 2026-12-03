@@ -269,6 +269,10 @@ class OverstatsPlugin(Star):
         "锐评开": {"analyze": True},
         "锐评关": {"analyze": False},
         "全员关": {"show_all_heroes": False},
+        # 单局详细：只要主战绩图（走 detail/image，省流量、出图更快）
+        "简": {"panel_only": True},
+        "简略": {"panel_only": True},
+        "只看面板": {"panel_only": True},
     }
 
     # 群聊回复超时预警与图片缓存（QQ 回复消息 msg_id 5 分钟过期防护）
@@ -3103,7 +3107,7 @@ class OverstatsPlugin(Star):
 
 🔹 **基础：** /ow 帮助 · /ow 全部 · /ow 速查 · /ow 绑定 [战网ID] · /ow 取图
 🔹 **战绩总结：** /ow 今日 · /ow 昨日 · /ow 本周 · /ow 赛季 [赛季号]
-🔹 **对局与玩家：** /ow 数据 [战网ID/模式] · /ow 对局 [战网ID] · /ow 单局 [序号] · /ow 同玩 ID1 ID2 · /ow 段位
+🔹 **对局与玩家：** /ow 数据 [战网ID/模式] · /ow 对局 [战网ID] · /ow 单局 [序号] [简] · /ow 同玩 ID1 ID2 · /ow 段位
 🔹 **强度与图表：** /ow 快速强度 · /ow 竞技强度 · /ow 快速云图 · /ow 竞技云图 · /ow 地图云图 · /ow 分布
 🔹 **排行榜：** /ow 省榜 省份 位置 · /ow 绝活榜 省份 英雄
 🔹 **英雄资料：** /ow 百科 英雄名 [问题] · /ow 威能 英雄名 · /ow 英雄 英雄名 · /ow 对比 玩家1 玩家2 · /ow 猜猜
@@ -3198,7 +3202,7 @@ class OverstatsPlugin(Star):
 
 🔗 ➤ <qqbot-cmd-input text="ow 绑定 " show="绑定" reference="false" />示例：ow 绑定 Player#12345
 📋 ➤ <qqbot-cmd-input text="ow 今日 " show="今日" reference="false" /> ➤ <qqbot-cmd-input text="ow 昨日 " show="昨日" reference="false" /> ➤ <qqbot-cmd-input text="ow 本周 " show="本周" reference="false" /> ➤ <qqbot-cmd-input text="ow 赛季 " show="赛季" reference="false" />可选赛季号（长图，约 1-2 分钟）
-📊 ➤ <qqbot-cmd-input text="ow 数据 " show="数据" reference="false" /> ➤ <qqbot-cmd-input text="ow 对局 " show="对局" reference="false" />可选英雄名/序号 ➤ <qqbot-cmd-input text="ow 单局 " show="单局" reference="false" />数字 可选英雄名 锐评开/锐评关/全员关
+📊 ➤ <qqbot-cmd-input text="ow 数据 " show="数据" reference="false" /> ➤ <qqbot-cmd-input text="ow 对局 " show="对局" reference="false" />可选英雄名/序号 ➤ <qqbot-cmd-input text="ow 单局 " show="单局" reference="false" />数字 可选英雄名 锐评开/锐评关/全员关/简
 📈 ➤ <qqbot-cmd-input text="ow 快速强度 " show="快速强度" reference="false" />可选对局数 ➤ <qqbot-cmd-input text="ow 竞技强度 " show="竞技强度" reference="false" />可选对局数 ➤ <qqbot-cmd-input text="ow 分布 " show="分布" reference="false" />可选 快速/竞技 段位
 🗺️ ➤ <qqbot-cmd-input text="ow 快速云图 " show="快速云图" reference="false" /> ➤ <qqbot-cmd-input text="ow 竞技云图 " show="竞技云图" reference="false" /> ➤ <qqbot-cmd-input text="ow 地图云图 " show="地图云图" reference="false" /> ➤ <qqbot-cmd-input text="ow 段位 " show="段位" reference="false" />
 🏆 ➤ <qqbot-cmd-input text="ow 省榜 " show="省榜" reference="false" />省份 位置 ➤ <qqbot-cmd-input text="ow 绝活榜 " show="绝活榜" reference="false" />省份 英雄 开放
