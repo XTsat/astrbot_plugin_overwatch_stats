@@ -134,18 +134,22 @@ async def dashen_season_report(plugin, event: AstrMessageEvent, arg1: str = '', 
     """赛季总结长图：整赛季的战绩、英雄与段位变化汇总。
 
     与今日/昨日/周总结不同，赛季报告走 `dashen-summary/season/image`，上游要求
-    直接传 token + 数字 role_id（它自己不做战网 ID 解析），所以这里取插件已配置
-    的大神账号来调用；多账号时用第一条。
+    直接传 token + 数字 roleId，且**两者必须同属一个账号**（拿 A 的 token 查 B 的
+    roleId 一律 401）。所以这里先解析出目标玩家的数字 roleId，再在已配置的大神
+    账号里找 roleId 相同的那一条，用它的 token 调用——查谁就用谁的账号，绝不借用
+    别的账号顶替，否则会把别人的赛季报告当成你要查的那个人发出去。
     """
-    positional, kw = plugin._extract_keywords([arg1, arg2])
+    positional, _kw = plugin._extract_keywords([arg1, arg2])
     season = None
+    bnet_id = ''
     for item in positional:
-        if item.isdigit():
+        if item.isdigit() and season is None:
             season = int(item)
-            break
+        elif not bnet_id:
+            bnet_id = item
 
-    account = plugin._first_dashen_account()
-    if account is None:
+    accounts = plugin._dashen_accounts()
+    if not accounts:
         _gate = await plugin._maintenance_gate(event)
         if _gate:
             yield _gate
@@ -157,9 +161,51 @@ async def dashen_season_report(plugin, event: AstrMessageEvent, arg1: str = '', 
         )
         return
 
+    target_id = await plugin._get_bnet_id(event, bnet_id)
+    # @ 了没绑定的人：不能回落到自己的账号（那正是「查别人却出自己图」的来源）。
+    if not target_id and event.get_extra('overstats_at_unbound'):
+        yield plugin._plain_error_result(event, plugin._bnet_err('赛季总结', event))
+        return
+    if not target_id:
+        # 没指定玩家也没绑定：只有一条账号时它就是「我的账号」，没有歧义（本指令仅
+        # 管理员可用，不存在把账号主人的报告发给陌生人）；多条账号猜不出该查谁。
+        if len(accounts) > 1:
+            _gate = await plugin._maintenance_gate(event)
+            if _gate:
+                yield _gate
+                return
+            yield plugin._plain_error_result(
+                event,
+                '❌ 配置了多个大神账号，得说明查谁：/ow 赛季 战网ID [赛季号]\n'
+                '或先「ow 绑定 战网ID」绑定自己的账号。',
+            )
+            return
+        account = accounts[0]
+        owner_label = str(account.get('name') or account.get('role_id'))
+    else:
+        role_id = await plugin._resolve_player_role_id(target_id)
+        if not role_id:
+            yield plugin._plain_error_result(
+                event,
+                f'❌ 没能从 {target_id} 解析出大神数字 ID，赛季总结出不了图。\n'
+                '确认战网ID的大小写和 # 后面的数字没写错；后端没就绪时也会解析失败。',
+            )
+            return
+        account = plugin._dashen_account_for_role(role_id)
+        if account is None:
+            configured = '、'.join(str(acc.get('name') or acc.get('role_id')) for acc in accounts)
+            yield plugin._plain_error_result(
+                event,
+                f'❌ 没有 {target_id} 自己的大神 token，赛季总结查不了别人的。\n'
+                f'这个接口要求 token 和玩家是同一个人，当前配置的账号是：{configured}。\n'
+                f'想查他，就在「基础 → 大神账号」补一条他的 role_id 和 token。',
+            )
+            return
+        owner_label = str(account.get('name') or target_id)
+
     season_label = f'S{season}' if season else '本赛季'
     status_text, prompt_token, _maintenance_stop = await plugin._prepare_business_status_prompt(
-        event, f'📅 正在生成 {season_label} 赛季总结，耗时较长（约 1-2 分钟）...'
+        event, f'📅 正在生成 {owner_label} 的 {season_label} 赛季总结，耗时较长（约 1-2 分钟）...'
     )
     if status_text:
         yield event.plain_result(status_text)

@@ -1523,12 +1523,17 @@ class OverstatsPlugin(Star):
         """统一的 ID 解析失败提示文案，修改 id_resolve_error_hint 即可全局生效"""
         return f'❌ {prefix}：{self.id_resolve_error_hint}'
 
-    def _first_dashen_account(self) -> dict | None:
-        """取配置里的第一条有效大神账号（role_id 为正整数且 token 非空）。
+    def _dashen_accounts(self) -> list[dict]:
+        """插件掌握的大神账号（name / role_id / token，已按 role_id 去重）。
 
-        赛季总结这类上游接口要求直接传 token + role_id，不做战网 ID 解析，只能用
-        插件自己配置的账号；多账号场景取第一条即可，上游对账号没有偏好。
+        优先经 DeployManager 门面取合并后的账号（面板列表 + 批量导入），只填了
+        「账号批量导入」的部署也能匹配到；管理器缺失时退回只读面板配置。
         """
+        manager = getattr(self, 'deploy_manager', None)
+        merged = getattr(manager, 'dashen_accounts', None)
+        if isinstance(merged, list) and merged:
+            return merged
+        accounts: list[dict] = []
         for acc in self.config.get('dashen_accounts', []) or []:
             if not isinstance(acc, dict):
                 continue
@@ -1538,8 +1543,8 @@ class OverstatsPlugin(Star):
                 continue
             token = str(acc.get('token') or '').strip()
             if role_id > 0 and token:
-                return {'role_id': role_id, 'token': token}
-        return None
+                accounts.append({'name': str(acc.get('name') or role_id), 'role_id': role_id, 'token': token})
+        return accounts
 
     def _bnet_err(self, cmd: str, event: AstrMessageEvent | None = None) -> str:
         """ponytail: 10 处重复的战网ID必填错误提示，统一收敛到此"""
@@ -2101,6 +2106,52 @@ class OverstatsPlugin(Star):
             f'base={self._resolve_backend_url()} at={at}'
         )
 
+    async def _resolve_player_role_id(self, bnet_id: str) -> str:
+        """把战网 ID 解析成大神的数字 roleId（赛季总结接口只认数字 roleId）。
+
+        走 `/dashen-profile` 的 JSON 接口，它内部已经做了名称→customerToken→bnetId
+        的解析；这里只取解析结果，不渲染图片，开销很小。地址按主/备顺序尝试，与
+        图片请求一致；全部失败返回空串，由调用方给用户可执行的提示，而不是拿错的
+        值去请求赛季报告。
+        """
+        target = str(bnet_id or '').strip()
+        if not target:
+            return ''
+        if target.isdigit():
+            return target
+        for base_url in self._candidate_backend_urls():
+            try:
+                session = await self._get_http_session()
+                async with session.post(
+                    f'{base_url}/dashen-profile', json={'bnet_id': target},
+                    timeout=aiohttp.ClientTimeout(total=60),
+                ) as resp:
+                    if resp.status != 200:
+                        logger.warning(f'解析 roleId 失败（HTTP {resp.status}）: {target} @ {base_url}')
+                        continue
+                    data = await resp.json()
+            except Exception as e:
+                logger.warning(f'解析 roleId 异常: {target} @ {base_url} | {e}')
+                continue
+            resolved = data.get('resolved') if isinstance(data, dict) else None
+            role_id = str((resolved or {}).get('bnet_id') or '').strip() if isinstance(resolved, dict) else ''
+            if role_id.isdigit():
+                return role_id
+        return ''
+
+    def _dashen_account_for_role(self, role_id: str) -> dict | None:
+        """找出 roleId 对应的那条大神账号（token 与 roleId 必须同属一个账号）。
+
+        上游赛季报告接口用 token 鉴权、再用 roleId 取数据，两者不是同一个账号时
+        直接 401——所以「拿谁的战绩」和「用谁的 token」必须成对，不能借用别人的
+        账号 token 去查另一个玩家，否则只会报鉴权失败。
+        """
+        target = str(role_id or '').strip()
+        for acc in self._dashen_accounts():
+            if str(acc.get('role_id', '')) == target:
+                return acc
+        return None
+
     async def _fetch_image(self, endpoint: str, payload: dict=None, timeout: int=600, retry: bool=True, base_url: str | None=None) -> tuple[bytes | None, dict | None, str]:
         """请求后端图片接口，按「首选地址 → 备用地址」顺序容错。
 
@@ -2498,7 +2549,6 @@ class OverstatsPlugin(Star):
             (['ow 今日'], self.dashen_today),
             (['ow 昨日'], self.dashen_yesterday),
             (['ow 本周'], self.dashen_week),
-            (['ow 赛季'], self.dashen_season_report),
             (['ow 数据'], self.dashen_profile),
             (['ow 对局'], self.dashen_match),
             (['ow 单局'], self.dashen_match_detail),
@@ -2533,6 +2583,7 @@ class OverstatsPlugin(Star):
     # 需要管理员权限的指令：无空格自动派发会绕过 @filter.permission_type 权限过滤，
     # 故仅收录进完整映射用于「防止误绑定」判断，不参与无空格自动派发。
     _ADMIN_CMD_NAMES = {
+        'ow 赛季',
         'ow 管理 维护', 'ow 管理 封禁', 'ow 管理 解封', 'ow 管理 连通', 'ow 管理 状态',
         'ow 管理 部署', 'ow 管理 更新后端', 'ow 管理 停止后端', 'ow 管理 重启后端',
         'ow 管理 部署日志', 'ow 管理 后端日志', 'ow 管理 卸载', 'ow 管理 卸载确认',
@@ -2559,6 +2610,7 @@ class OverstatsPlugin(Star):
             (['ow 群 适配精确'], self.full_adapt_enable_direct),
             (['ow 群 适配关'], self.full_adapt_disable),
             # 以下为 ADMIN 权限指令：仅收录用于防止误绑定，不自动派发
+            (['ow 赛季'], self.dashen_season_report),
             (['ow 管理 维护'], self.maintenance_cmd),
             (['ow 管理 封禁'], self.violation_ban_cmd),
             (['ow 管理 解封'], self.violation_unban_cmd),
@@ -2677,7 +2729,7 @@ class OverstatsPlugin(Star):
         text = header + f"""📌 {_PLUGIN_DISPLAY_NAME} · 快速指南
 
 🔗 ➤ <qqbot-cmd-input text="ow 绑定 " show="绑定" reference="false" />示例：ow 绑定 Player#12345
-📊 ➤ <qqbot-cmd-input text="ow 今日 " show="今日" reference="false" /> ➤ <qqbot-cmd-input text="ow 昨日 " show="昨日" reference="false" /> ➤ <qqbot-cmd-input text="ow 本周 " show="本周" reference="false" /> ➤ <qqbot-cmd-input text="ow 赛季 " show="赛季" reference="false" />
+📊 ➤ <qqbot-cmd-input text="ow 今日 " show="今日" reference="false" /> ➤ <qqbot-cmd-input text="ow 昨日 " show="昨日" reference="false" /> ➤ <qqbot-cmd-input text="ow 本周 " show="本周" reference="false" />
 📈 ➤ <qqbot-cmd-input text="ow 数据 " show="数据" reference="false" /> ➤ <qqbot-cmd-input text="ow 对局 " show="对局" reference="false" /> ➤ <qqbot-cmd-input text="ow 单局 " show="单局" reference="false" />
 💪 ➤ <qqbot-cmd-input text="ow 快速强度 " show="快速强度" reference="false" /> ➤ <qqbot-cmd-input text="ow 竞技强度 " show="竞技强度" reference="false" />
 ☁️ ➤ <qqbot-cmd-input text="ow 快速云图 " show="快速云图" reference="false" /> ➤ <qqbot-cmd-input text="ow 竞技云图 " show="竞技云图" reference="false" /> ➤ <qqbot-cmd-input text="ow 地图云图 " show="地图云图" reference="false" />
@@ -3108,7 +3160,7 @@ class OverstatsPlugin(Star):
         text = f"""📋 **【{_PLUGIN_DISPLAY_NAME} · 完整指令清单】**（统一以 ow 开头，不带别称，避免与其它插件撞车）
 
 🔹 **基础：** /ow 帮助 · /ow 全部 · /ow 速查 · /ow 绑定 [战网ID] · /ow 取图
-🔹 **战绩总结：** /ow 今日 · /ow 昨日 · /ow 本周 · /ow 赛季 [赛季号]
+🔹 **战绩总结：** /ow 今日 · /ow 昨日 · /ow 本周
 🔹 **对局与玩家：** /ow 数据 [战网ID/模式] · /ow 对局 [战网ID] · /ow 单局 [序号] [简] · /ow 同玩 ID1 ID2 · /ow 段位
 🔹 **强度与图表：** /ow 快速强度 · /ow 竞技强度 · /ow 快速云图 · /ow 竞技云图 · /ow 地图云图 · /ow 分布
 🔹 **排行榜：** /ow 省榜 省份 位置 · /ow 绝活榜 省份 英雄
@@ -3116,7 +3168,7 @@ class OverstatsPlugin(Star):
 🔹 **资讯：** /ow 商店 · /ow 赛事 · /ow 活动 · /ow 更新 latest/small/big
 🔹 **大盘数据：** /ow 选禁榜 [快速|竞技] [段位]
 🔹 **群配置（群主/管理员）：** /ow 群 配置 · /ow 群 适配开 [昵称] · /ow 群 适配精确 · /ow 群 适配关
-🔹 **管理员：** /ow 管理 帮助（部署、运维、维护、封禁全部入口）
+🔹 **管理员：** /ow 管理 帮助（部署、运维、维护、封禁全部入口）· /ow 赛季 [战网ID] [赛季号]（赛季总结长图）
 """
 
         yield event.plain_result(self._format_markdown_by_platform(event, text))
@@ -3204,7 +3256,7 @@ class OverstatsPlugin(Star):
         help_text = f"""📌 {_PLUGIN_DISPLAY_NAME} · 帮助（所有指令都以 ow 开头）
 
 🔗 ➤ <qqbot-cmd-input text="ow 绑定 " show="绑定" reference="false" />示例：ow 绑定 Player#12345
-📋 ➤ <qqbot-cmd-input text="ow 今日 " show="今日" reference="false" /> ➤ <qqbot-cmd-input text="ow 昨日 " show="昨日" reference="false" /> ➤ <qqbot-cmd-input text="ow 本周 " show="本周" reference="false" /> ➤ <qqbot-cmd-input text="ow 赛季 " show="赛季" reference="false" />可选赛季号（长图，约 1-2 分钟）
+📋 ➤ <qqbot-cmd-input text="ow 今日 " show="今日" reference="false" /> ➤ <qqbot-cmd-input text="ow 昨日 " show="昨日" reference="false" /> ➤ <qqbot-cmd-input text="ow 本周 " show="本周" reference="false" />
 📊 ➤ <qqbot-cmd-input text="ow 数据 " show="数据" reference="false" /> ➤ <qqbot-cmd-input text="ow 对局 " show="对局" reference="false" />可选英雄名/序号 ➤ <qqbot-cmd-input text="ow 单局 " show="单局" reference="false" />数字 可选英雄名 锐评开/锐评关/全员关/简
 📈 ➤ <qqbot-cmd-input text="ow 快速强度 " show="快速强度" reference="false" />可选对局数 ➤ <qqbot-cmd-input text="ow 竞技强度 " show="竞技强度" reference="false" />可选对局数 ➤ <qqbot-cmd-input text="ow 分布 " show="分布" reference="false" />可选 快速/竞技 段位
 🗺️ ➤ <qqbot-cmd-input text="ow 快速云图 " show="快速云图" reference="false" /> ➤ <qqbot-cmd-input text="ow 竞技云图 " show="竞技云图" reference="false" /> ➤ <qqbot-cmd-input text="ow 地图云图 " show="地图云图" reference="false" /> ➤ <qqbot-cmd-input text="ow 段位 " show="段位" reference="false" />
@@ -3290,9 +3342,14 @@ class OverstatsPlugin(Star):
         async for r in self._run_with_cmd_slot(event, lambda: features_summary.dashen_week(self, event, bnet_id)):
             yield r
 
+    @filter.permission_type(filter.PermissionType.ADMIN)
     @ow_root.command('赛季')
     async def dashen_season_report(self, event: AstrMessageEvent, arg1: str = '', arg2: str = ''):
-        """生成整赛季的总结长图（战绩、英雄、段位变化），耗时较长。"""
+        """生成整赛季的总结长图（战绩、英雄、段位变化），仅 AstrBot 管理员可用。
+
+        赛季报告接口的 token 与 roleId 必须同属一个账号，实际出的永远是「基础 →
+        大神账号」里配置的那个人，开放给所有人只会让人误以为是自己的战绩。
+        """
         async for r in self._run_with_cmd_slot(event, lambda: features_summary.dashen_season_report(self, event, arg1, arg2)):
             yield r
 
@@ -3604,6 +3661,9 @@ class OverstatsPlugin(Star):
 🔌 **系统诊断（所有模式通用）：**
 • <qqbot-cmd-input text="ow 管理 连通 " show="连通测试" reference="false" /> 测试 Overstats 后端连接状态
 • <qqbot-cmd-input text="ow 管理 状态 " show="部署状态" reference="false" /> 查看后端接入模式与运行状态
+
+📊 **数据查询（仅 Bot 管理员）：**
+• <qqbot-cmd-input text="ow 赛季 " show="赛季 [战网ID] [赛季号]" reference="false" /> 整赛季总结长图（约 1-2 分钟）。用的是「基础 → 大神账号」里配置的那个人；查别人要先给他也配一条 role_id + token（上游要求 token 与玩家同属一个账号）
 
 🚀 **一键部署（仅 auto 托管模式）：**
 • <qqbot-cmd-input text="ow 管理 部署 " show="部署" reference="false" /> 一键部署后端（首次使用必执行）

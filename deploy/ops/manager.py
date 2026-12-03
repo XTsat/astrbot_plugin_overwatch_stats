@@ -205,6 +205,15 @@ class DeployManager:
         return config_writer.has_valid_accounts(self._config)
 
     @property
+    def dashen_accounts(self) -> list[dict]:
+        """合并后的大神账号列表（面板列表 + 批量导入，按 role_id 去重）。
+
+        业务层按玩家 role_id 找 token 时用（赛季总结接口的 token 与 roleId 必须
+        同属一个账号），所以这里必须与写进后端 config.py 的账号完全一致。
+        """
+        return config_writer.collect_accounts(self._config)
+
+    @property
     def is_backend_ready(self) -> bool:
         """auto 模式下后端是否已安装并正在运行（轻量检查，不发起 git/HTTP）。"""
         return (

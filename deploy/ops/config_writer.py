@@ -571,6 +571,24 @@ def _is_valid_account(acc: dict) -> bool:
     return role_id > 0 and bool(str(acc.get("token") or "").strip())
 
 
+def collect_accounts(config: dict) -> list[dict]:
+    """合并后的可用大神账号（面板列表 + 批量导入，已按 role_id 去重）。
+
+    供 DeployManager 门面暴露给业务层：赛季总结要按玩家 role_id 找对应账号的
+    token，必须看到批量导入进来的账号，不能只读面板列表。
+    """
+    accounts: list[dict] = []
+    for acc in _collect_accounts(config):
+        if not _is_valid_account(acc):
+            continue
+        accounts.append({
+            "name": str(acc.get("name") or ""),
+            "role_id": int(acc.get("role_id", 0)),
+            "token": str(acc.get("token") or "").strip(),
+        })
+    return accounts
+
+
 def has_valid_accounts(config: dict) -> bool:
     """是否至少配置了一个真实可用的大神账号（占位账号不算）。"""
     return any(
