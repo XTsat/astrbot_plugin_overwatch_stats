@@ -23,11 +23,11 @@ _TAG_INPUT = re.compile(
 _TAG_ENTER = re.compile(r'<qqbot-cmd-enter\s+text="([^"]+)"\s*/>')
 
 # 进度表情：set_msg_emoji_like 目前只有 OneBot(CQHTTP) 协议端提供。
-# 开始贴爱心，完成换 OK，失败换敲打——一次点击反馈替代整段文字，不刷屏。
+# 开始贴 👍，完成换 OK，失败换敲打——一次点击反馈替代整段文字，不刷屏。
 _ONEBOT_PLATFORMS = frozenset({'aiocqhttp'})
 _REACTION_TIMEOUT = 5.0
 _PROGRESS_REACTIONS = {
-    'start': ('66', '1'),
+    'start': ('76', '1'),
     'done': ('124', '1'),
     'fail': ('38', '1'),
 }
