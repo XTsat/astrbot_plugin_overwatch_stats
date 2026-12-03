@@ -160,7 +160,7 @@ async def ow_hero_perk(plugin, event: AstrMessageEvent, hero_name: str):
             return
         yield plugin._plain_error_result(event, '❌ 请输入英雄名称，如：威能 闪光')
         return
-    status_text, prompt_token, _maintenance_stop = await plugin._prepare_business_status_prompt(event, f'🔮 正在提取 {hero_name} 的<qqbot-cmd-input text="威能 " show="威能" reference="false" />核心威能数据，可用参数：<英雄名>')
+    status_text, prompt_token, _maintenance_stop = await plugin._prepare_business_status_prompt(event, f'🔮 正在提取 {hero_name} 的<qqbot-cmd-input text="威能 " show="威能" reference="false" />核心威能数据，可用参数：英雄名')
     if status_text:
         yield event.plain_result(status_text)
     if _maintenance_stop:

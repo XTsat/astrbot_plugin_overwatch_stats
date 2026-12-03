@@ -1562,7 +1562,7 @@ class OverstatsPlugin(Star):
             return (None, None, False)
         need_release = False
         if not self._is_group_message(event):
-            return (base_text, (None, need_release), False)
+            return (self._format_markdown_by_platform(event, base_text), (None, need_release), False)
         await self._ensure_group_config_loaded()
         group_id = self._get_group_id(event)
         cfg = self._get_group_feature_config(group_id) if group_id else {'daily_prompt_skip': False, 'append_notice': True}
@@ -1578,7 +1578,9 @@ class OverstatsPlugin(Star):
                     return (None, (None, need_release), False)
                 else:
                     self.daily_prompt_pending_users.add(user_id)
-        prompt_text = base_text
+        # 状态提示里的 <qqbot-cmd-input> 只在 QQ 官方有意义；其他平台必须先剥成纯文本，
+        # 否则群里会直接看到原始标签。notice 单独格式化，避免同一条文本被二次 urlencode。
+        prompt_text = self._format_markdown_by_platform(event, base_text)
         if daily_prompt_enabled and user_id:
             prompt_text = f'{prompt_text}\n{self.daily_group_prompt_suffix}'
         if append_notice_enabled and self._is_qq_group_message(event):

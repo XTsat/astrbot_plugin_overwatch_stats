@@ -183,7 +183,7 @@ async def ow_rank_leaderboard(plugin, event: AstrMessageEvent, province: str, ro
             return
         yield plugin._plain_error_result(event, '❌ 请输入省份名称 and 职责位置，例如：省榜 北京 tank\n(支持的位置: tank / dps / healer / open)')
         return
-    status_text, prompt_token, _maintenance_stop = await plugin._prepare_business_status_prompt(event, f'🏆 正在获取 {province} 地区 【{role}】 位置的大神天梯省榜，可用参数：<省份> <职责>')
+    status_text, prompt_token, _maintenance_stop = await plugin._prepare_business_status_prompt(event, f'🏆 正在获取 {province} 地区 【{role}】 位置的大神天梯省榜，可用参数：省份 职责')
     if status_text:
         yield event.plain_result(status_text)
     if _maintenance_stop:
