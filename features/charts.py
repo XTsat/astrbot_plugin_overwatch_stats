@@ -215,17 +215,21 @@ async def ow_hero_pick(plugin, event: AstrMessageEvent, arg1: str = '', arg2: st
 
 
 async def get_rank_distribution(plugin, event: AstrMessageEvent, arg1: str = '', arg2: str = ''):
-    """统计天梯全服大盘全英雄数据排行与天梯环境分布（可选模式/段位）。"""
+    """天梯环境概览：选取率 / 胜率 / 禁用率三栏各取 TOP 6（可选模式/段位）。
+
+    与 banpick 的 `view=ranking`（全英雄按选取率排序的长列表）是上游两个不同的
+    视图；此前这里也传 ranking，导致两条指令出同一张图。
+    """
     _positional, kw = plugin._extract_keywords([arg1, arg2])
     game_mode = kw.get('game_mode', 'competitive')
     mmr = kw.get('mmr', 'all')
     mode_label = '快速' if game_mode == 'quick' else '竞技'
-    status_text, prompt_token, _maintenance_stop = await plugin._prepare_business_status_prompt(event, f'📊 正在统计 {mode_label}（{mmr}）天梯全服大盘全英雄数据排行与环境分布，可用参数 模式 段位')
+    status_text, prompt_token, _maintenance_stop = await plugin._prepare_business_status_prompt(event, f'📊 正在统计 {mode_label}（{mmr}）天梯环境概览（选取率 / 胜率 / 禁用率 TOP 6），可用参数 模式 段位')
     if status_text:
         yield event.plain_result(status_text)
     if _maintenance_stop:
         return
-    payload = {'view': 'ranking', 'game_mode': game_mode, 'mmr': mmr}
+    payload = {'view': 'overview', 'game_mode': game_mode, 'mmr': mmr}
     success = False
     err_code = ''
     try:
