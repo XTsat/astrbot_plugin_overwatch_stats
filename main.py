@@ -295,6 +295,19 @@ class OverstatsPlugin(Star):
         "简略": {"panel_only": True},
         "只看面板": {"panel_only": True},
     }
+    # 真能按模式筛选的只有「数据 / 分布 / 选禁榜 / 英雄 / 强度 / 云图」这一批（后端接口
+    # 有 game_mode 参数）。今日/昨日/本周/赛季/对局/单局 走的是后端按时间范围聚合的图，
+    # 那批接口（见上游 OVERSTATS_API.md 的 dashen_summary / dashen-match 两节）没有
+    # 模式参数——快速和竞技混在同一段时间里。这些指令必须把模式关键词显式拦下来：
+    # 否则「/ow 本周 竞技」里的「竞技」不含 #，会被 _get_bnet_id 当作非法战网 ID 静默
+    # 吞掉、回落到本人账号，用户拿到全模式混算的总结还以为是筛过的。
+    _MODE_FILTER_KEYWORDS = frozenset({'快速', '竞技', 'quick', 'competitive'})
+    _MODE_FILTER_HINT = (
+        '要只看某一模式，请用这些指令：\n'
+        '• 强度：/ow 竞技强度 · /ow 快速强度\n'
+        '• 英雄：/ow 选禁榜 竞技 · /ow 竞技云图\n'
+        '• 玩家卡片：/ow 数据 竞技'
+    )
 
     # 群聊回复超时预警与图片缓存（QQ 回复消息 msg_id 5 分钟过期防护）
     _REPLY_MSG_ID_TTL = 300                       # QQ 回复消息 msg_id 过期时间（秒）
@@ -2969,6 +2982,21 @@ class OverstatsPlugin(Star):
                 positional.append(a)
         return (positional, fields)
 
+    def _mode_filter_gate(self, event: AstrMessageEvent, args: list[str | None], cmd: str, reason: str) -> MessageEventResult | None:
+        """参数里出现「快速/竞技」时返回可直接 yield 的说明结果，否则返回 None。
+
+        只给不支持模式筛选的指令用（今日/昨日/本周/赛季/对局/单局）。这些指令的模式
+        关键词以前会被静默吞掉——用户以为筛过了，实际拿到的是全模式混算的结果。
+        """
+        for arg in args:
+            token = str(arg or '').strip()
+            if token.lower() in self._MODE_FILTER_KEYWORDS:
+                return self._plain_error_result(
+                    event,
+                    f'⚠️ {cmd}不支持按模式筛选：{reason}\n{self._MODE_FILTER_HINT}',
+                )
+        return None
+
     # ===================== 事件监听器（必须保留在 main.py） =====================
 
     @filter.on_decorating_result()
@@ -3379,6 +3407,7 @@ class OverstatsPlugin(Star):
 📰 ➤ <qqbot-cmd-input text="ow 活动 " show="活动" reference="false" /> ➤ <qqbot-cmd-input text="ow 更新 " show="更新" reference="false" />latest/small/big
 🎁 ➤ 段位关键词：青铜/白银/黄金/白金/钻石/大师/宗师/英杰
 💡 大部分指令都可以带 战网id 参数，查询对应的数据，无需重新绑定
+💡 今日/昨日/本周/赛季/对局/单局 统计的是时间范围内的全部模式，不能按 快速/竞技 筛；要分模式用 强度/分布/选禁榜/数据
 💡 只发 <qqbot-cmd-input text="ow" show="ow" reference="false" /> 会执行「基础 → 裸 ow 默认指令」里配置的那条指令（默认 帮助）
 💡 发送 <qqbot-cmd-input text="ow 全部 " show="全部" reference="false" /> 可查看完整指令清单，<qqbot-cmd-input text="ow 管理 帮助 " show="管理帮助" reference="false" /> 可查看管理员指令。
 """

@@ -9,6 +9,10 @@ logger = logging.getLogger("astrbot")
 async def dashen_today(plugin, event: AstrMessageEvent, bnet_id: str = ''):
     """生成过去 24 小时内的对局大数据总结卡片。"""
     CMD = '今日总结'
+    _mode_gate = plugin._mode_filter_gate(event, [bnet_id], CMD, '统计范围是最近 24 小时，快速和竞技对局混在一起。')
+    if _mode_gate:
+        yield _mode_gate
+        return
     banned, ban_remain = await plugin._check_violation_ban(event, CMD)
     if banned:
         yield event.plain_result(plugin._VIOLATION_BAN_MSG.format(command=CMD, remain=plugin._violation_ban_remain_str(ban_remain)))
@@ -63,6 +67,10 @@ async def dashen_today(plugin, event: AstrMessageEvent, bnet_id: str = ''):
 
 async def dashen_yesterday(plugin, event: AstrMessageEvent, bnet_id: str = '', _skip_status_prompt: bool = False):
     """统计并生成昨日战绩数据卡片。"""
+    _mode_gate = plugin._mode_filter_gate(event, [bnet_id], '昨日总结', '统计范围是昨日全天，快速和竞技对局混在一起。')
+    if _mode_gate:
+        yield _mode_gate
+        return
     target_id, _gate = await plugin._gate_bnet_id(event, bnet_id, '昨日总结')
     if _gate:
         yield _gate
@@ -99,6 +107,10 @@ async def dashen_yesterday(plugin, event: AstrMessageEvent, bnet_id: str = '', _
 
 async def dashen_week(plugin, event: AstrMessageEvent, bnet_id: str = ''):
     """统计本周战绩大数据总结，耗时较长（约 30-60 秒）。"""
+    _mode_gate = plugin._mode_filter_gate(event, [bnet_id], '周度总结', '统计范围是本周近 7 天，快速和竞技对局混在一起。')
+    if _mode_gate:
+        yield _mode_gate
+        return
     target_id, _gate = await plugin._gate_bnet_id(event, bnet_id, '周度总结')
     if _gate:
         yield _gate
@@ -139,6 +151,12 @@ async def dashen_season_report(plugin, event: AstrMessageEvent, arg1: str = '', 
     账号里找 roleId 相同的那一条，用它的 token 调用——查谁就用谁的账号，绝不借用
     别的账号顶替，否则会把别人的赛季报告当成你要查的那个人发出去。
     """
+    # 模式关键词要在 _extract_keywords 之前拦：那个函数会把「快速/竞技」收进 kw 里，
+    # 之后再没人看它，等于静默丢弃。
+    _mode_gate = plugin._mode_filter_gate(event, [arg1, arg2], '赛季总结', '整赛季汇总里快速和竞技也是混算的。')
+    if _mode_gate:
+        yield _mode_gate
+        return
     positional, _kw = plugin._extract_keywords([arg1, arg2])
     season = None
     bnet_id = ''

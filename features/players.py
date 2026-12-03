@@ -40,6 +40,11 @@ async def dashen_profile(plugin, event: AstrMessageEvent, arg1: str = '', arg2: 
 
 async def dashen_match(plugin, event: AstrMessageEvent, arg1: str = '', arg2: str = '', arg3: str = ''):
     """查看最近对局列表；带序号时直接出该场单局详情（可与英雄名叠加）。"""
+    # 模式关键词必须在 _extract_keywords 之前拦：它会把「快速/竞技」收进 kw 后丢弃。
+    _mode_gate = plugin._mode_filter_gate(event, [arg1, arg2, arg3], '大神对局', '最近 20 局按时间倒序排，快速和竞技混在一起。')
+    if _mode_gate:
+        yield _mode_gate
+        return
     positional, _kw = plugin._extract_keywords([arg1, arg2, arg3])
     bnet_id = ''
     hero = ''
@@ -108,6 +113,11 @@ async def dashen_match_detail(plugin, event: AstrMessageEvent, arg1: str = '', a
     出图也快，适合只想看双方数据面板的场景。
     """
     CMD = '单局详细'
+    # 单局按序号取「最近对局」里的某一局，模式以那一局本身为准，没有可筛的余地。
+    _mode_gate = plugin._mode_filter_gate(event, [arg1, arg2, arg3], CMD, '它取的是「最近对局」里的第 N 局，模式以那一局本身为准。')
+    if _mode_gate:
+        yield _mode_gate
+        return
     banned, ban_remain = await plugin._check_violation_ban(event, CMD)
     if banned:
         yield event.plain_result(plugin._VIOLATION_BAN_MSG.format(command=CMD, remain=plugin._violation_ban_remain_str(ban_remain)))
