@@ -2950,6 +2950,34 @@ class OverstatsPlugin(Star):
 
     # ===================== 事件监听器（必须保留在 main.py） =====================
 
+    @filter.on_decorating_result()
+    async def keep_cmd_tags_out_of_t2i(self, event: AstrMessageEvent) -> None:
+        """带 QQ 指令标签的回复不走「文本转图片」，否则按钮永远是纯文本。
+
+            AstrBot 的全局 t2i（`t2i` + `t2i_word_threshold`）会把超过阈值的纯文本
+            回复整段渲染成图片；图片里的 `<qqbot-cmd-input>` 只会原样显示成标签
+            （还带 urlencode 出来的 `%E7%BB%91%E5%AE%9A`），QQ 客户端不会把它变成
+            可点按钮——帮助、速查、全部清单这类长回复因此全军覆没。
+
+            这里在落图前把这类回复的 t2i 关掉，让它继续以 markdown 消息发出，
+            指令标签才能被 QQ 渲染成按钮。其他平台在 `format_text` 阶段已把标签
+            剥成纯文本，正文里不再有标签，因此不受影响（长文本仍可照常出图）。
+            """
+        try:
+            result = event.get_result()
+        except Exception as exc:  # 钩子异常不能打断发送流程
+            logger.debug(f'[Overstats] 读取待发送结果失败: {exc}')
+            return
+        if result is None:
+            return
+        chain = getattr(result, 'chain', None) or []
+        text = ''.join(str(getattr(comp, 'text', '') or '') for comp in chain)
+        if '<qqbot-cmd-input' not in text and '<qqbot-cmd-enter' not in text:
+            return
+        disable_t2i = getattr(result, 'use_t2i', None)
+        if callable(disable_t2i):
+            disable_t2i(False)
+
     # ---------------- 指令集：全部指令统一挂在 /ow 下，避免与其它插件的裸指令冲突 ----------------
     @filter.command_group("ow")
     def ow_root(self):
