@@ -37,13 +37,13 @@ Python **3.12+**（AstrBot ≥ v4.14.7 的运行要求）。依赖只进 `requir
 
 硬规则（不可让步，细则见 [`docs/code.md`](docs/code.md)）：
 
-- **日志唯一来源** `from astrbot.api import logger`：禁止 `import logging` / `logging.getLogger(...)`（含「SDK 缺失时退回标准库」这类降级分支），禁止 `loguru` 等第三方日志库；日志必须带 `[{PLUGIN_NAME}]` 前缀。
+- **日志唯一来源** `from astrbot.api import logger`：禁止 `import logging` / `logging.getLogger(...)`（含「SDK 缺失时退回标准库」这类降级分支），禁止 `loguru` 等第三方日志库；**禁止给宿主 logger 挂/摘 Handler**（`addHandler` / `removeHandler`，含 `logging.Handler` 子类）——要拿日志做统计只能在自己上报点显式调用监控接口。日志必须带 `[astrbot_plugin_overwatch_stats]` 前缀。
 - **类型**：函数签名全量注解；禁止 `Any`；禁止 `# type: ignore`。
 - **并发**：禁止阻塞事件循环；渲染/计算重活走 `asyncio.to_thread` 或子进程。
 - **视图**：页面对后端只走 bridge，禁止裸 `fetch` / `new EventSource`（沙箱 iframe 里必然 401）。
 - **错误**：外部 IO 必须 try/except 并记录日志；禁止静默吞异常、禁止空 `except: pass`。
 
-> ⚠️ **存量债务，不可照抄**：本仓库现有代码（`main.py`、`features/*`、`core/*`、`deploy/*`）普遍使用 `logging.getLogger("astrbot")`，与上面「日志唯一来源」冲突。这是**尚未迁移的存量**：新写的代码一律 `from astrbot.api import logger`，改到哪一段就顺手把那段迁过去；不要把 `import logging` 当成本项目范式扩散。
+> ✅ **存量已清零**：`main.py`、`features/*`、`core/*`、`deploy/*` 全部已迁移到 `from astrbot.api import logger`，仓库里不再有 `import logging` / `logging.getLogger` / `logging.Handler`。上架安全检查把这条当硬性规则卡（不是建议），新代码与改动照上面写，别再引入标准库 logging。
 
 命名、类型细节、注释、错误处理与降级、并发写法、回复消息、权限、指令注册示例、配置读取模式：见 [`docs/code.md`](docs/code.md)；PR 描述另见 [`docs/notes.md`](docs/notes.md)。
 
@@ -104,4 +104,5 @@ Python **3.12+**（AstrBot ≥ v4.14.7 的运行要求）。依赖只进 `requir
 - **数据落盘位置**：统一 `get_astrbot_data_path()/plugin_data/<plugin_name>/`（见 `main.py` 的 `plugin_data_dir`），临时图片在该目录下的 `temp/`；禁止写插件自身目录。
 - **本仓库没有 `requirements.txt`**：运行时依赖由 AstrBot 宿主环境提供（`aiohttp`、`astrbot.api` 等），新增第三方依赖前先确认宿主已装，确认要引入再补 `requirements.txt`。
 - **`metadata.yaml` 口径**：`name` 必须与仓库目录同名（`astrbot_plugin_overwatch_stats`），`author` 为本仓库作者（`XTsat`），市场身份是 `XTsat/astrbot_plugin_overwatch_stats`——改 `author` / `name` 等于换插件身份，老用户更新会断、用户数据目录也会变，非发版不要动。`category` 固定 `game`，`tags` 走全量单概念口径；`astrbot_version` 与 `support_platforms` **暂不声明**（未经逐版本实测，填错会把用户拦在加载前），不要为了字段齐全去估填。
+- **监控面板的错误日志靠显式上报，不靠抓日志**：`deploy/ow/monitor.py` 的 `MonitorCollector.record_error()` 是写入入口，由 `main.py` 的 `_report_monitor_error()`（后端请求失败、指令执行异常）与 `features/players.py`、`features/guess.py` 的失败出口调用。不要为了「自动收集错误」再给 astrbot logger 挂钩子——上架规则禁止，且会污染宿主的日志链路。
 - **上游是第三方仓库**：本仓库 fork 自 `Zzzzzzouhang/astrbot_plugin_overstats`，合并上游时保留本节约定，不要把上游写法当成新规范来源。

@@ -1,7 +1,7 @@
 import os
 import aiohttp
-import logging
 import tempfile
+import traceback
 import asyncio
 import re
 import base64
@@ -18,6 +18,9 @@ import astrbot.api.message_components as Comp
 from astrbot.core.utils.astrbot_path import get_astrbot_data_path
 from astrbot.core.config.astrbot_config import AstrBotConfig
 from astrbot.api.event import filter, AstrMessageEvent  # 引入原生消息与事件过滤模块
+# 日志唯一来源：插件日志走 astrbot 的按插件隔离 logger（astrbot.plugin.<插件名>），
+# 不用标准库 logging —— 上架规则硬性要求，且这样插件详情页的日志等级/筛选才生效。
+from astrbot.api import logger  # 须在 astrbot.api.all 之后，否则被其同名 logger 覆盖
 
 # 一键部署模块（独立于 main.py，避免主文件臃肿）
 try:
@@ -84,9 +87,9 @@ except ImportError:  # 插件作为顶层模块加载时
 
 # 监控模块
 try:
-    from .deploy import MonitorCollector, MonitorLogHandler, MonitorSSEQueue, BackendMetricsReader
+    from .deploy import MonitorCollector, MonitorSSEQueue, BackendMetricsReader
 except ImportError:
-    from deploy import MonitorCollector, MonitorLogHandler, MonitorSSEQueue, BackendMetricsReader  # type: ignore[no-redef]
+    from deploy import MonitorCollector, MonitorSSEQueue, BackendMetricsReader  # type: ignore[no-redef]
 
 # Web API helpers
 from astrbot.api.web import request, json_response, error_response, stream_response
@@ -112,8 +115,6 @@ except ImportError:  # 插件作为顶层模块加载时
     from features import config as features_config  # type: ignore[no-redef]
     from features import wiki as features_wiki  # type: ignore[no-redef]
     from features import guess as features_guess  # type: ignore[no-redef]
-
-logger = logging.getLogger("astrbot")
 
 # 后端地址上下文：特权独立后端地址开启时，由 handler 入口（_run_with_cmd_slot /
 # 结果类指令）按指令身份写入，同任务内的 _fetch_image 经 _resolve_backend_url() 读取。
@@ -402,7 +403,7 @@ class OverstatsPlugin(Star):
                 self.temp_image_dir = None
         self.deploy_manager = DeployManager(plugin_data_dir=self.plugin_data_dir, config=self.config, context=context, raw_config=config)
         self.base_url = self.deploy_manager.resolve_base_url()
-        logger.info(f'[Overstats] 接入模式: {self.deploy_manager.mode}, base_url={self.base_url}')
+        logger.info(f'[astrbot_plugin_overwatch_stats] 接入模式: {self.deploy_manager.mode}, base_url={self.base_url}')
         self.daily_prompt_state_file = self.plugin_data_dir / 'daily_group_prompt_state.json'
         self.daily_prompt_state = self._load_daily_prompt_state()
         self.daily_prompt_reset_task = asyncio.create_task(self._daily_prompt_reset_loop())
@@ -464,44 +465,39 @@ class OverstatsPlugin(Star):
             _monitor_db = self.plugin_data_dir / 'monitor_stats.sqlite3'
             self.monitor = MonitorCollector(_monitor_db)
         except Exception as e:
-            logger.warning(f'[Overstats] MonitorCollector 初始化失败: {e}')
+            logger.warning(f'[astrbot_plugin_overwatch_stats] MonitorCollector 初始化失败: {e}')
             self.monitor = None
+        # 错误推送队列：错误由插件在自己出错的地方调用 _report_monitor_error 显式上报，
+        # 不再挂 Handler 到 astrbot logger 上抓日志（上架规则禁止插件操作 logging）。
         try:
             self.monitor_sse = MonitorSSEQueue(maxsize=50)
-            if self.monitor:
-                _log_handler = MonitorLogHandler(self.monitor, self.monitor_sse)
-                _log_handler.setLevel(logging.ERROR)
-                logging.getLogger('astrbot').addHandler(_log_handler)
-                self._monitor_log_handler = _log_handler
-            else:
-                self._monitor_log_handler = None
         except Exception as e:
-            logger.warning(f'[Overstats] MonitorLogHandler 初始化失败: {e}')
-            self._monitor_log_handler = None
+            logger.warning(f'[astrbot_plugin_overwatch_stats] MonitorSSEQueue 初始化失败: {e}')
+            self.monitor_sse = None
         try:
             _sqlite_cfg = str(self.config.get('sqlite_db_path', '') or '')
             self._backend_metrics_reader = BackendMetricsReader()
             self._req_metrics_db_path = BackendMetricsReader.resolve_db_path(self.plugin_data_dir, self.deploy_manager.mode, _sqlite_cfg)
         except Exception as e:
-            logger.warning(f'[Overstats] BackendMetricsReader 初始化失败: {e}')
+            logger.warning(f'[astrbot_plugin_overwatch_stats] BackendMetricsReader 初始化失败: {e}')
             self._backend_metrics_reader = None
             self._req_metrics_db_path = None
         if self.monitor:
-            logger.info(f'[Overstats] 监控模块初始化完成')
+            logger.info(f'[astrbot_plugin_overwatch_stats] 监控模块初始化完成')
         else:
-            logger.warning('[Overstats] 监控采集器未就绪，Web 面板将显示空数据')
+            logger.warning('[astrbot_plugin_overwatch_stats] 监控采集器未就绪，Web 面板将显示空数据')
         self._auto_start_task = asyncio.create_task(self.deploy_manager.maybe_auto_start())
         # 图片缓存索引：启动即加载，并开启后台合并落盘
         try:
             self._image_cache_service.load()
             self._image_cache_flush_task = asyncio.create_task(self._image_cache_service.start())
         except Exception as e:
-            logger.warning(f'[Overstats] 图片缓存服务启动失败: {e}')
+            logger.warning(f'[astrbot_plugin_overwatch_stats] 图片缓存服务启动失败: {e}')
         # 重载/重启前落盘的在途请求：等初始化稳定后由后台重放
         try:
             self._resume_task = asyncio.create_task(self._resume_pending_requests())
         except Exception as e:
-            logger.warning(f'[Overstats] 启动重载恢复任务失败: {e}')
+            logger.warning(f'[astrbot_plugin_overwatch_stats] 启动重载恢复任务失败: {e}')
 
     def _current_prompt_cycle_date(self, now: datetime | None=None) -> str:
         now = now or datetime.now()
@@ -576,7 +572,7 @@ class OverstatsPlugin(Star):
                 wait_sec = max(1, (next4 - now).total_seconds())
                 await asyncio.sleep(wait_sec)
                 await self._cmd_concurrency.clear()
-                logger.info('[Overstats] 每日 4 点已重置指令并发计数器')
+                logger.info('[astrbot_plugin_overwatch_stats] 每日 4 点已重置指令并发计数器')
         except asyncio.CancelledError:
             logger.info('指令并发每日重置任务已停止')
         except Exception as e:
@@ -598,11 +594,11 @@ class OverstatsPlugin(Star):
                 try:
                     removed = await self._cmd_concurrency.expire_all()
                 except Exception as e:
-                    logger.warning(f'[Overstats] 运行槽位兜底回收异常: {e}')
+                    logger.warning(f'[astrbot_plugin_overwatch_stats] 运行槽位兜底回收异常: {e}')
                     continue
                 if removed:
                     logger.warning(
-                        f'[Overstats] 兜底回收了 {removed} 个超时运行槽位（疑似存在未正常释放的指令）'
+                        f'[astrbot_plugin_overwatch_stats] 兜底回收了 {removed} 个超时运行槽位（疑似存在未正常释放的指令）'
                     )
         except asyncio.CancelledError:
             logger.info('指令槽位兜底回收任务已停止')
@@ -907,7 +903,7 @@ class OverstatsPlugin(Star):
                 slot_auto_release=self._CMD_SLOT_AUTO_RELEASE_SECONDS,
             )
         logger.info(
-            f'[Overstats] 指令并发配置生效: enabled={self._concurrency_enabled} '
+            f'[astrbot_plugin_overwatch_stats] 指令并发配置生效: enabled={self._concurrency_enabled} '
             f'per_user_max={per_user} light_max={light_max} heavy_max={heavy_max}'
         )
 
@@ -1089,7 +1085,7 @@ class OverstatsPlugin(Star):
                 except Exception:
                     uid = ''
                 logger.warning(
-                    f'[Overstats] 指令并发拒绝: cmd={cmd_text or "-"} reason={getattr(rej, "reason", "-")} '
+                    f'[astrbot_plugin_overwatch_stats] 指令并发拒绝: cmd={cmd_text or "-"} reason={getattr(rej, "reason", "-")} '
                     f'user={uid or "-"} group={self._get_group_id(event) or "-"} '
                     f'privileged={privileged} bypass_pool={bypass_heavy_pool} '
                     f'whitelist={self._is_whitelisted(event)} '
@@ -1111,6 +1107,11 @@ class OverstatsPlugin(Star):
             try:
                 async for r in coro_factory():
                     yield r
+            except Exception as e:
+                # 指令执行期异常：AstrBot 只会给用户回「:(」，这里留一份带指令上下文的
+                # 错误给监控面板，方便定位是哪条指令炸的。异常照旧向上抛，不改框架行为。
+                self._report_monitor_error(f'指令执行异常: {e}', exc=e)
+                raise
             finally:
                 # 精确释放本指令占用的槽位（ticket 缺失时退回按用户 FIFO 释放）
                 await self._release_cmd_slot(event, getattr(ticket, 'slot_id', 0) or 0)
@@ -1269,7 +1270,7 @@ class OverstatsPlugin(Star):
             event.send = _probed  # type: ignore[method-assign]
             event.set_extra(cls._SEND_PROBE_FLAG, True)
         except Exception as e:
-            logger.debug(f'[Overstats] 发送探针安装失败，回退默认判定: {e}')
+            logger.debug(f'[astrbot_plugin_overwatch_stats] 发送探针安装失败，回退默认判定: {e}')
 
     @classmethod
     def _send_failure(cls, event: AstrMessageEvent) -> str:
@@ -1283,7 +1284,7 @@ class OverstatsPlugin(Star):
         """发送流程结束后清理本地图片：探针记录过失败就不删，保留给「获取图片」取回。"""
         reason = self._send_failure(event)
         if reason:
-            logger.warning(f'[Overstats] 图片未成功送达，已保留本地缓存供「获取图片」取回: {reason}')
+            logger.warning(f'[astrbot_plugin_overwatch_stats] 图片未成功送达，已保留本地缓存供「获取图片」取回: {reason}')
             return
         await self._discard_sent_images(self._user_key(event), paths, command)
 
@@ -1304,19 +1305,19 @@ class OverstatsPlugin(Star):
         try:
             self._image_cache_service.remove(user_key, targets)
         except Exception as e:
-            logger.warning(f'[Overstats] 清理已发送图片索引失败: {e}')
+            logger.warning(f'[astrbot_plugin_overwatch_stats] 清理已发送图片索引失败: {e}')
 
         def _unlink() -> None:
             for p in targets:
                 try:
                     Path(p).unlink(missing_ok=True)
                 except OSError as e:
-                    logger.debug(f'[Overstats] 删除已发送图片失败: {p} ({e})')
+                    logger.debug(f'[astrbot_plugin_overwatch_stats] 删除已发送图片失败: {p} ({e})')
 
         try:
             await asyncio.to_thread(_unlink)
         except Exception as e:
-            logger.warning(f'[Overstats] 删除已发送图片文件失败: {e}')
+            logger.warning(f'[astrbot_plugin_overwatch_stats] 删除已发送图片文件失败: {e}')
 
     def _violation_ban_path(self) -> Path:
         return self.plugin_data_dir / self._VIOLATION_BAN_FILE
@@ -1723,7 +1724,7 @@ class OverstatsPlugin(Star):
         顺序原则：先释放监听端口（图片直传服务），再做可能耗时/阻塞的清理
         （停后端进程、落盘缓存）。否则热重载时端口迟迟不释放，新实例抢不到。
         """
-        logger.info('[Overstats] 插件卸载中：开始清理资源')
+        logger.info('[astrbot_plugin_overwatch_stats] 插件卸载中：开始清理资源')
         self._shutting_down = True
         # 对局英雄上下文是纯内存态：显式清空，热重载后不残留旧筛选
         try:
@@ -1748,7 +1749,7 @@ class OverstatsPlugin(Star):
                 await _media_server.stop()
             self._media_url_server = None
         except Exception as e:
-            logger.warning(f'[Overstats] 停止图片直传服务异常: {e}')
+            logger.warning(f'[astrbot_plugin_overwatch_stats] 停止图片直传服务异常: {e}')
         auto_task = getattr(self, '_auto_start_task', None)
         if auto_task and (not auto_task.done()):
             auto_task.cancel()
@@ -1760,14 +1761,14 @@ class OverstatsPlugin(Star):
             if hasattr(self, 'deploy_manager'):
                 await self.deploy_manager.cleanup()
         except Exception as e:
-            logger.warning(f'[Overstats] 停止后端进程异常: {e}')
+            logger.warning(f'[astrbot_plugin_overwatch_stats] 停止后端进程异常: {e}')
         # 图片缓存索引：停刷前最后一次落盘，避免丢失尚未写入的条目
         try:
             if getattr(self, '_image_cache_service', None) is not None:
                 self._image_cache_service.stop()
                 self._image_cache_service.flush()
         except Exception as e:
-            logger.warning(f'[Overstats] 停止图片缓存服务异常: {e}')
+            logger.warning(f'[astrbot_plugin_overwatch_stats] 停止图片缓存服务异常: {e}')
         for task_attr in ('daily_prompt_reset_task', '_cleanup_task', '_concurrency_reset_task',
                           '_slot_reclaim_task', '_image_cache_flush_task'):
             task = getattr(self, task_attr, None)
@@ -1777,15 +1778,9 @@ class OverstatsPlugin(Star):
                     await task
                 except asyncio.CancelledError:
                     pass
-        _handler = getattr(self, '_monitor_log_handler', None)
-        if _handler:
-            try:
-                logging.getLogger('astrbot').removeHandler(_handler)
-            except Exception:
-                pass
         if self._http_session and (not self._http_session.closed):
             await self._http_session.close()
-        logger.info('[Overstats] 插件卸载完成：资源清理结束')
+        logger.info('[astrbot_plugin_overwatch_stats] 插件卸载完成：资源清理结束')
 
     # ── 重载保护：在途请求登记 / 落盘 / 启动重放 ──────────────
 
@@ -1797,7 +1792,7 @@ class OverstatsPlugin(Star):
             tmp.write_text(json.dumps({'at': time.time()}), encoding='utf-8')
             tmp.replace(self._reload_marker_path)
         except Exception as e:
-            logger.debug(f'[Overstats] 写入重载标记失败: {e}')
+            logger.debug(f'[astrbot_plugin_overwatch_stats] 写入重载标记失败: {e}')
 
     def _is_reload_window(self) -> bool:
         """是否处于重载窗口：本实例已开始卸载，或刚被新实例接管。"""
@@ -1878,9 +1873,9 @@ class OverstatsPlugin(Star):
                 encoding='utf-8',
             )
             tmp.replace(self._pending_requests_path)
-            logger.info(f'[Overstats] 已保存在途请求 {len(merged)} 条，等待新实例恢复')
+            logger.info(f'[astrbot_plugin_overwatch_stats] 已保存在途请求 {len(merged)} 条，等待新实例恢复')
         except Exception as e:
-            logger.warning(f'[Overstats] 保存在途请求失败: {e}')
+            logger.warning(f'[astrbot_plugin_overwatch_stats] 保存在途请求失败: {e}')
 
     async def _resume_pending_requests(self) -> None:
         """新实例启动后重放重载前未完成的图片请求，成功后写入图片缓存供「获取图片」取回。"""
@@ -1912,7 +1907,7 @@ class OverstatsPlugin(Star):
             ]
             if not jobs:
                 return
-            logger.info(f'[Overstats] 检测到 {len(jobs)} 条重载前未完成请求，开始恢复')
+            logger.info(f'[astrbot_plugin_overwatch_stats] 检测到 {len(jobs)} 条重载前未完成请求，开始恢复')
             sem = asyncio.Semaphore(self._RESUME_CONCURRENCY)
 
             async def _one(item: dict) -> None:
@@ -1926,7 +1921,7 @@ class OverstatsPlugin(Star):
                         endpoint, payload, timeout=300, retry=False, base_url=base_url
                     )
                     if not image:
-                        logger.warning(f'[Overstats] 恢复请求失败: {endpoint} {error}')
+                        logger.warning(f'[astrbot_plugin_overwatch_stats] 恢复请求失败: {endpoint} {error}')
                         return
                     user_key = str(item.get('user_key') or '')
                     command = str(item.get('command') or '')
@@ -1937,7 +1932,7 @@ class OverstatsPlugin(Star):
                         if user_key:
                             self._record_image_cache_sync(user_key, str(img_path), command)
                     logger.info(
-                        f'[Overstats] 已恢复重载前请求: {command or endpoint} user={user_key or "-"}'
+                        f'[astrbot_plugin_overwatch_stats] 已恢复重载前请求: {command or endpoint} user={user_key or "-"}'
                     )
 
             await asyncio.gather(*(_one(item) for item in jobs), return_exceptions=True)
@@ -1945,7 +1940,7 @@ class OverstatsPlugin(Star):
                 self._image_cache_service.flush()
             except Exception:
                 pass
-            logger.info(f'[Overstats] 重载前请求恢复完成: {len(jobs)} 条')
+            logger.info(f'[astrbot_plugin_overwatch_stats] 重载前请求恢复完成: {len(jobs)} 条')
         except asyncio.CancelledError:
             # 恢复过程被再次重载打断：把未处理文件还原，交给下次启动继续
             try:
@@ -1955,7 +1950,7 @@ class OverstatsPlugin(Star):
                 pass
             raise
         except Exception as e:
-            logger.warning(f'[Overstats] 恢复重载前请求异常: {e}')
+            logger.warning(f'[astrbot_plugin_overwatch_stats] 恢复重载前请求异常: {e}')
         finally:
             if processing != path:
                 try:
@@ -1979,7 +1974,7 @@ class OverstatsPlugin(Star):
             try:
                 return int(self.config.get(key, default) or default)
             except (TypeError, ValueError):
-                logger.warning(f'[Overstats] 配置项 {key} 不是合法整数，回退默认值 {default}')
+                logger.warning(f'[astrbot_plugin_overwatch_stats] 配置项 {key} 不是合法整数，回退默认值 {default}')
                 return default
 
         self._media_url_server = MediaURLServer(
@@ -2038,16 +2033,16 @@ class OverstatsPlugin(Star):
         try:
             public_base = await server.start()
         except Exception as e:
-            logger.warning(f'[Overstats] 图片直传服务启动失败，回退原生发送: {e}')
+            logger.warning(f'[astrbot_plugin_overwatch_stats] 图片直传服务启动失败，回退原生发送: {e}')
             return None
         if not public_base:
-            logger.warning('[Overstats] 图片直传服务缺少公网地址，回退原生发送')
+            logger.warning('[astrbot_plugin_overwatch_stats] 图片直传服务缺少公网地址，回退原生发送')
             return None
         urls: list[str] = []
         for data in payload:
             url = await server.publish(data)
             if not url:
-                logger.warning('[Overstats] 图片落盘为公网链接失败，回退原生发送')
+                logger.warning('[astrbot_plugin_overwatch_stats] 图片落盘为公网链接失败，回退原生发送')
                 return None
             urls.append(url)
         stale = self._event_age_seconds(event) >= self._TIMEOUT_WARN_BEFORE
@@ -2062,7 +2057,7 @@ class OverstatsPlugin(Star):
         )
         # 成功与失败的明细均由 send_images_by_url 汇总成一条日志，此处只在回退时补记动作
         if result.sent <= 0:
-            logger.debug(f'[Overstats] URL 直传不可用[{command}]，回退原生发送')
+            logger.debug(f'[astrbot_plugin_overwatch_stats] URL 直传不可用[{command}]，回退原生发送')
             for url in urls:
                 await server.discard(url)
             return None
@@ -2117,18 +2112,18 @@ class OverstatsPlugin(Star):
             try:
                 config = self.context.get_config(event.unified_msg_origin)
             except Exception as exc:
-                logger.debug(f'[Overstats] 读取会话配置失败，改用全局配置: {exc}')
+                logger.debug(f'[astrbot_plugin_overwatch_stats] 读取会话配置失败，改用全局配置: {exc}')
                 config = None
         if config is None:
             try:
                 config = self.context.get_config()
             except Exception as exc:
-                logger.debug(f'[Overstats] 读取唤醒前缀失败，按钮文本不带前缀: {exc}')
+                logger.debug(f'[astrbot_plugin_overwatch_stats] 读取唤醒前缀失败，按钮文本不带前缀: {exc}')
                 return ''
         try:
             raw = config.get('wake_prefix', '/')
         except Exception as exc:
-            logger.debug(f'[Overstats] 读取唤醒前缀失败，按钮文本不带前缀: {exc}')
+            logger.debug(f'[astrbot_plugin_overwatch_stats] 读取唤醒前缀失败，按钮文本不带前缀: {exc}')
             return ''
         return self._normalize_wake_prefix(raw)
 
@@ -2175,7 +2170,7 @@ class OverstatsPlugin(Star):
         at = datetime.now().strftime('%H:%M:%S.%f')[:-3]
         # base= 打实际目标地址（特权分流失效/地址漏填 /api/v2 时可直接看出打错节点）
         logger.info(
-            f'[Overstats][SEND] {endpoint} bnet={bnet} attempt={attempt} '
+            f'[astrbot_plugin_overwatch_stats][SEND] {endpoint} bnet={bnet} attempt={attempt} '
             f'base={self._resolve_backend_url()} at={at}'
         )
 
@@ -2295,6 +2290,7 @@ class OverstatsPlugin(Star):
                                 f'Overstats API 返回无效图片数据(content_type={resp.content_type}, '
                                 f'{invalid_reason}): {endpoint}'
                             )
+                            self._report_monitor_error(f'后端返回无效图片数据({invalid_reason}): {endpoint}')
                             return (
                                 None,
                                 {'error': 'invalid_image', 'message': f'后端返回的图片数据无效（{invalid_reason}），请稍后重试'},
@@ -2312,6 +2308,7 @@ class OverstatsPlugin(Star):
                                 elapsed = int((time.time() - start_ts) * 1000)
                                 asyncio.ensure_future(self.monitor.record_api(endpoint, False, elapsed))
                             logger.error(f'Overstats API 返回了非 JSON 错误: {resp.status}')
+                            self._report_monitor_error(f'后端返回非 JSON 错误: HTTP {resp.status} | {endpoint}')
                             return (None, {'error': 'non_json_error', 'message': 'API返回非JSON格式错误'}, 'non_json_error')
                         _soft_errors = {'bnet_not_found', 'summary_empty'}
                         _is_soft = isinstance(error_data, dict) and error_data.get('error') in _soft_errors
@@ -2327,6 +2324,7 @@ class OverstatsPlugin(Star):
                             elapsed = int((time.time() - start_ts) * 1000)
                             asyncio.ensure_future(self.monitor.record_api(endpoint, _is_soft, elapsed))
                         logger.error(f'Overstats API 错误: {resp.status} - {error_data}')
+                        self._report_monitor_error(f'后端接口错误: HTTP {resp.status} | {endpoint} | {error_data}')
                         if isinstance(error_data, dict):
                             if error_data.get('error') == 'internal_error':
                                 orig_msg = error_data.get('message', '')
@@ -2348,7 +2346,7 @@ class OverstatsPlugin(Star):
                 # 重载窗口内的连接断开（Server disconnected / ClientConnectionError）：
                 # 视为重载中断，静默取消而不是向用户推送 ❌；请求保留在 inflight 中等待重放。
                 if self._is_reload_window() and isinstance(e, aiohttp.ClientConnectionError):
-                    logger.warning(f'[Overstats] 重载窗口内连接断开，静默交给新实例恢复: {endpoint}')
+                    logger.warning(f'[astrbot_plugin_overwatch_stats] 重载窗口内连接断开，静默交给新实例恢复: {endpoint}')
                     request_cancelled = True
                     raise asyncio.CancelledError() from e
                 if retry and attempt < 2:
@@ -2359,6 +2357,7 @@ class OverstatsPlugin(Star):
                     elapsed = int((time.time() - start_ts) * 1000)
                     asyncio.ensure_future(self.monitor.record_api(endpoint, False, elapsed))
                 logger.error(f'网络请求异常: {e}')
+                self._report_monitor_error(f'后端请求异常: {endpoint} | {e}', exc=e)
                 return (None, {'error': 'network_error', 'message': str(e)}, 'network_error')
             finally:
                 if not request_cancelled:
@@ -2396,7 +2395,7 @@ class OverstatsPlugin(Star):
                             except Exception:
                                 pass
                     self._prune_image_cache_index_sync(now_ts)
-                    logger.info(f'[Overstats] 每日 4 点已清理 {count} 个临时图片文件，保留近 24 小时内 {kept} 个')
+                    logger.info(f'[astrbot_plugin_overwatch_stats] 每日 4 点已清理 {count} 个临时图片文件，保留近 24 小时内 {kept} 个')
                 except Exception as e:
                     logger.error(f'临时文件清理异常: {e}')
         except asyncio.CancelledError:
@@ -3036,7 +3035,7 @@ class OverstatsPlugin(Star):
         try:
             result = event.get_result()
         except Exception as exc:  # 钩子异常不能打断发送流程
-            logger.debug(f'[Overstats] 读取待发送结果失败: {exc}')
+            logger.debug(f'[astrbot_plugin_overwatch_stats] 读取待发送结果失败: {exc}')
             return
         if result is None:
             return
@@ -3845,6 +3844,42 @@ class OverstatsPlugin(Star):
 """
         yield event.plain_result(self._format_markdown_by_platform(event, text))
 
+
+    def _report_monitor_error(self, message: str, command: str = '', exc: BaseException | None = None) -> None:
+        """把插件自身的一次错误写入监控（error_log + SSE 推送）。
+
+        取代原先「给 astrbot logger 挂 Handler 抓 ERROR 日志」的写法：上架规则要求
+        日志只能来自 `astrbot.api` 的 logger，插件不得使用标准库 logging、也不得
+        改写宿主的 logger。所以这里不做日志拦截，改为在真正的出错点显式上报一份。
+
+        上报失败一律静默——监控不能反过来影响主流程。
+        """
+        monitor = getattr(self, 'monitor', None)
+        if monitor is None:
+            return
+        if not command:
+            job = _ACTIVE_JOB.get()
+            if job:
+                command = str(job.get('command') or '')
+        tb_text = ''
+        if exc is not None:
+            tb_text = ''.join(traceback.format_exception(type(exc), exc, exc.__traceback__))[:2000]
+        event = {
+            'level': 'ERROR',
+            'message': str(message)[:500],
+            'command': str(command or ''),
+            'traceback': tb_text,
+            'recorded_at': datetime.utcnow().isoformat(),
+        }
+        try:
+            _sse = getattr(self, 'monitor_sse', None)
+            if _sse is not None:
+                _sse.publish(event)
+            asyncio.ensure_future(monitor.record_error(
+                event['level'], event['message'], event['command'], tb_text,
+            ))
+        except Exception:
+            pass  # 监控不应影响主流程
 
     def _register_monitor_apis(self):
         """注册监控面板的 10 个 Web API 端点。"""

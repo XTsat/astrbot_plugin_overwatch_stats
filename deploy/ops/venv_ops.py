@@ -6,11 +6,9 @@ pip 安装复用 AstrBot 配置的 PyPI 镜像源加速国内安装。
 from __future__ import annotations
 
 import asyncio
-import logging
+from astrbot.api import logger
 import sys
 from pathlib import Path
-
-logger = logging.getLogger("astrbot")
 
 _CREATIONFLAGS = 0x08000000 if sys.platform == "win32" else 0
 
@@ -30,7 +28,7 @@ def exists(venv_dir: str | Path) -> bool:
 
 async def _run_subprocess(cmd: list[str], cwd: str | Path | None = None, timeout: float = 600.0) -> tuple[int, str, str]:
     """通用异步子进程执行，返回 (returncode, stdout, stderr)。"""
-    logger.debug(f"[OverstatsDeploy] exec: {' '.join(cmd)} (cwd={cwd})")
+    logger.debug(f"[astrbot_plugin_overwatch_stats] exec: {' '.join(cmd)} (cwd={cwd})")
     try:
         proc = await asyncio.create_subprocess_exec(
             *cmd,
@@ -97,7 +95,7 @@ async def upgrade_pip(venv_dir: str | Path) -> tuple[bool, str]:
     )
     if rc != 0:
         # 升级失败不致命，继续后续安装
-        logger.warning(f"[OverstatsDeploy] pip 升级失败（忽略）: {stderr or stdout}")
+        logger.warning(f"[astrbot_plugin_overwatch_stats] pip 升级失败（忽略）: {stderr or stdout}")
         return True, "pip 升级失败，已忽略"
     return True, "pip 已升级"
 

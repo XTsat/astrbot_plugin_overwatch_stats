@@ -15,7 +15,7 @@
 from __future__ import annotations
 
 import asyncio
-import logging
+from astrbot.api import logger
 import os
 import re
 import socket
@@ -25,8 +25,6 @@ from pathlib import Path
 
 import aiohttp
 from aiohttp import web
-
-logger = logging.getLogger("astrbot")
 
 # 只放行本服务自己生成的文件名：32 位 uuid hex + 图片后缀
 _NAME_RE = re.compile(r"^[0-9a-f]{32}\.(?:png|jpg|jpeg)$")
@@ -124,7 +122,7 @@ class MediaURLServer:
                     if not self.public_base:
                         self.public_base = await self._detect_base()
                     logger.warning(
-                        "[Overstats] 图片直传端口 %s:%s 已被占用，复用既有实例（不再监听）",
+                        "[astrbot_plugin_overwatch_stats] 图片直传端口 %s:%s 已被占用，复用既有实例（不再监听）",
                         self._host,
                         self._port,
                     )
@@ -136,7 +134,7 @@ class MediaURLServer:
             if not self.public_base:
                 self.public_base = await self._detect_base()
             logger.info(
-                "[Overstats] 图片直传服务已启动: %s -> %s (public_base=%s)",
+                "[astrbot_plugin_overwatch_stats] 图片直传服务已启动: %s -> %s (public_base=%s)",
                 f"{self._host}:{self._port}",
                 self._root,
                 self.public_base or "<未探测到公网地址>",
@@ -152,10 +150,10 @@ class MediaURLServer:
         if runner is not None:
             try:
                 await runner.cleanup()
-                logger.info("[Overstats] 图片直传服务已停止")
+                logger.info("[astrbot_plugin_overwatch_stats] 图片直传服务已停止")
             except Exception as exc:
                 # 停止失败不能让 terminate 中断——否则后续资源清理与端口释放全被跳过
-                logger.warning("[Overstats] 图片直传服务停止异常: %s", exc)
+                logger.warning("[astrbot_plugin_overwatch_stats] 图片直传服务停止异常: %s", exc)
 
     async def _probe_existing_server(self) -> bool:
         """端口上是否已有同款静态服务在跑：命中 404（服务在但文件不存在）即视为在跑。"""
@@ -199,7 +197,7 @@ class MediaURLServer:
         try:
             await asyncio.to_thread((self._root / name).unlink, missing_ok=True)
         except OSError as exc:
-            logger.debug("[Overstats] 删除已投递图片失败: %s (%s)", name, exc)
+            logger.debug("[astrbot_plugin_overwatch_stats] 删除已投递图片失败: %s (%s)", name, exc)
 
     # ── 内部 ──────────────────────────────────────────────────
 
@@ -237,7 +235,7 @@ class MediaURLServer:
                     except Exception:
                         continue
         except Exception as exc:
-            logger.debug("[Overstats] 公网 IP 探测失败: %s", exc)
+            logger.debug("[astrbot_plugin_overwatch_stats] 公网 IP 探测失败: %s", exc)
         return ""
 
     def _prune_sync(self) -> None:

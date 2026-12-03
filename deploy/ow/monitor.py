@@ -1,8 +1,11 @@
 """Overstats 插件监控统计模块。
 
 提供 MonitorCollector（SQLite 持久化的指令/API/限流统计采集器）、
-MonitorLogHandler（挂载 astrbot logger 自动捕获 ERROR 日志）、
 MonitorSSEQueue（实时错误推送队列）。
+
+错误日志改由插件在上报点显式写入（`MonitorCollector.record_error`）：不再挂
+Handler 到 logging 的 logger 上抓取 —— 上架规则要求日志只来自 `astrbot.api`，
+插件不得使用标准库 logging、也不得改写宿主的 logger。
 
 所有 SQLite 操作通过 asyncio.run_in_executor 包装，避免阻塞事件循环。
 数据保留 30 天，每日凌晨自动清理过期记录。
@@ -11,15 +14,12 @@ MonitorSSEQueue（实时错误推送队列）。
 from __future__ import annotations
 
 import asyncio
-import logging
+from astrbot.api import logger
 import sqlite3
 import time
-import traceback as tb_module
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Optional
-
-logger = logging.getLogger("astrbot")
 
 # ── 指令分类映射（键是 /ow 指令集的完整指令名，见 main.py 的指令组定义）──
 CMD_CATEGORY_MAP: dict[str, str] = {
@@ -550,55 +550,3 @@ class MonitorSSEQueue:
             except asyncio.TimeoutError:
                 # 空转一轮，发心跳给客户端保持连接
                 yield {"_heartbeat": True}
-
-
-# ── MonitorLogHandler ──
-
-class MonitorLogHandler(logging.Handler):
-    """挂载到 astrbot logger 的 ERROR 级别处理器。
-
-    自动将 ERROR 日志推送到 MonitorCollector 的错误缓冲 + SSE 队列。
-    emit() 仅在 MonitorCollector 可用时执行，失败静默忽略。
-    """
-
-    def __init__(self, collector: MonitorCollector, sse_queue: MonitorSSEQueue | None = None):
-        super().__init__(level=logging.ERROR)
-        self._collector = collector
-        self._sse_queue = sse_queue
-
-    def emit(self, record: logging.LogRecord) -> None:
-        try:
-            msg = self.format(record) if self.formatter else record.getMessage()
-            if len(msg) > 500:
-                msg = msg[:497] + "..."
-            tb_text = ""
-            if record.exc_info and record.exc_info[2]:
-                tb_text = "".join(tb_module.format_tb(record.exc_info[2]))[:2000]
-
-            event = {
-                "level": record.levelname,
-                "message": msg,
-                "command": getattr(record, "command", ""),
-                "traceback": tb_text,
-                "recorded_at": datetime.utcnow().isoformat(),
-            }
-
-            # 异步写入 error_log + 推送到 SSE 队列（通过 event loop）
-            try:
-                loop = asyncio.get_event_loop()
-                if loop.is_running():
-                    asyncio.ensure_future(self._collector.record_error(
-                        event["level"], event["message"], event["command"], event["traceback"],
-                    ))
-            except RuntimeError:
-                # 没有 event loop（如插件初始化阶段），同步写入
-                self._collector._run_sync(
-                    """INSERT INTO error_log (level, message, command, traceback, recorded_at)
-                       VALUES (?, ?, ?, ?, ?)""",
-                    (event["level"], event["message"], event["command"], event["traceback"], event["recorded_at"]),
-                )
-
-            if self._sse_queue:
-                self._sse_queue.publish(event)
-        except Exception:
-            pass  # 监控不应影响主流程

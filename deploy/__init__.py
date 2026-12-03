@@ -4,13 +4,13 @@
 独立于 main.py，避免主插件文件臃肿。
 """
 from .ops.manager import DeployManager, DeployResult, DeployStatus
-from .ow.monitor import MonitorCollector, MonitorLogHandler, MonitorSSEQueue
+from .ow.monitor import MonitorCollector, MonitorSSEQueue
 from .ow.backend_metrics import BackendMetricsReader
 from .ops.uninstaller import BackendUninstaller, UninstallResult
 
 __all__ = [
     "DeployManager", "DeployResult", "DeployStatus",
-    "MonitorCollector", "MonitorLogHandler", "MonitorSSEQueue",
+    "MonitorCollector", "MonitorSSEQueue",
     "BackendMetricsReader",
     "BackendUninstaller", "UninstallResult",
 ]

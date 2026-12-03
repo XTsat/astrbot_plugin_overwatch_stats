@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-import logging
+from astrbot.api import logger
 import threading
 import time
 from pathlib import Path
@@ -26,8 +26,6 @@ from ..domain.image_cache import (
     coerce_entry,
     filter_alive,
 )
-
-logger = logging.getLogger("astrbot")
 
 
 class ImageCacheService:

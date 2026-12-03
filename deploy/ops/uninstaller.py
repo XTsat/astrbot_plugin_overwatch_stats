@@ -16,13 +16,11 @@
 from __future__ import annotations
 
 import asyncio
-import logging
+from astrbot.api import logger
 import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
-
-logger = logging.getLogger("astrbot")
 
 
 @dataclass

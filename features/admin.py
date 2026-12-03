@@ -1,12 +1,10 @@
 """管理员 / 维护 / 部署 / 卸载 类指令逻辑。"""
 import asyncio
 import time
-import logging
+from astrbot.api import logger
 from datetime import datetime
 from astrbot.api.event import AstrMessageEvent
 import aiohttp
-
-logger = logging.getLogger("astrbot")
 
 
 async def maintenance_cmd(plugin, event: AstrMessageEvent, action: str = ''):

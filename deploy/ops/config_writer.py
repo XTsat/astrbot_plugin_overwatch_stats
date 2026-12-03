@@ -10,11 +10,9 @@ Overstats 的 config/config.py 是纯 Python 文件，loader.py 仅对 host/port
 from __future__ import annotations
 
 import json
-import logging
+from astrbot.api import logger
 import re
 from pathlib import Path
-
-logger = logging.getLogger("astrbot")
 
 # 上游后端在启动时就会校验 DASHEN_ACCOUNTS 非空（config/loader.py 的
 # _normalize_accounts），空列表直接抛 ValueError、进程起不来。所以「没填账号
@@ -194,7 +192,7 @@ def _parse_bulk_json(text: str) -> list[dict]:
                 continue
 
     if not accounts:
-        logger.warning("[OverstatsDeploy] JSON 格式账号解析失败，未提取到任何账号")
+        logger.warning("[astrbot_plugin_overwatch_stats] JSON 格式账号解析失败，未提取到任何账号")
 
     return accounts
 
@@ -216,19 +214,19 @@ def _parse_bulk_lines(text: str) -> list[dict]:
                 parts = [p.strip() for p in line.split(sep, 2)]
                 break
         if not parts or len(parts) < 2:
-            logger.warning(f"[OverstatsDeploy] 批量账号第 {line_num} 行格式错误，跳过: {raw_line[:50]}")
+            logger.warning(f"[astrbot_plugin_overwatch_stats] 批量账号第 {line_num} 行格式错误，跳过: {raw_line[:50]}")
             continue
 
         name = parts[0] or f"account_{line_num}"
         try:
             role_id = int(parts[1])
         except (TypeError, ValueError):
-            logger.warning(f"[OverstatsDeploy] 批量账号第 {line_num} 行 role_id 非数字，跳过: {parts[1]}")
+            logger.warning(f"[astrbot_plugin_overwatch_stats] 批量账号第 {line_num} 行 role_id 非数字，跳过: {parts[1]}")
             continue
         token = parts[2] if len(parts) >= 3 else ""
 
         if role_id <= 0 or not token:
-            logger.warning(f"[OverstatsDeploy] 批量账号第 {line_num} 行无效（role_id<=0 或 token 为空），跳过")
+            logger.warning(f"[astrbot_plugin_overwatch_stats] 批量账号第 {line_num} 行无效（role_id<=0 或 token 为空），跳过")
             continue
 
         accounts.append({"name": name, "role_id": role_id, "token": token})
@@ -292,11 +290,11 @@ def _collect_accounts(config: dict) -> list[dict]:
         if bulk_accounts:
             merged = _merge_accounts(webui_accounts, bulk_accounts)
             logger.info(
-                f"[OverstatsDeploy] 账号合并: 批量文本 {len(bulk_accounts)} 条 + "
+                f"[astrbot_plugin_overwatch_stats] 账号合并: 批量文本 {len(bulk_accounts)} 条 + "
                 f"配置面板 {len(webui_accounts)} 条 → 去重后 {len(merged)} 条"
             )
             return merged
-        logger.warning("[OverstatsDeploy] 批量账号文本解析无有效账号，仅使用面板配置的账号")
+        logger.warning("[astrbot_plugin_overwatch_stats] 批量账号文本解析无有效账号，仅使用面板配置的账号")
     return _merge_accounts(webui_accounts, [])
 
 
@@ -318,13 +316,13 @@ def _format_accounts(accounts: list[dict] | None) -> str:
         token = str(acc.get("token") or "").strip()
         if not token or role_id <= 0:
             # 跳过无效账号
-            logger.warning(f"[OverstatsDeploy] 跳过无效账号配置: name={name}, role_id={role_id}")
+            logger.warning(f"[astrbot_plugin_overwatch_stats] 跳过无效账号配置: name={name}, role_id={role_id}")
             continue
         # 用 repr 确保安全转义
         lines.append(f"    {{'name': {name!r}, 'role_id': {role_id}, 'token': {token!r}}},")
 
     if len(lines) == 1:
-        logger.info("[OverstatsDeploy] 未配置大神账号，后端先用占位账号启动（查询会提示去填账号）")
+        logger.info("[astrbot_plugin_overwatch_stats] 未配置大神账号，后端先用占位账号启动（查询会提示去填账号）")
         lines.append(
             f"    {{'name': {PLACEHOLDER_ACCOUNT['name']!r}, "
             f"'role_id': {PLACEHOLDER_ACCOUNT['role_id']}, "
@@ -499,10 +497,10 @@ def resolve_effective_dts(backend_dir: str | Path, config: dict) -> int:
 
     inferred = resolve_latest_season_year(backend_dir)
     if inferred is None:
-        logger.info("[OverstatsDeploy] 未推出赛季年份，沿用配置里的赛事年份 %s", local)
+        logger.info("[astrbot_plugin_overwatch_stats] 未推出赛季年份，沿用配置里的赛事年份 %s", local)
         return local
     if inferred != local:
-        logger.info(f"[OverstatsDeploy] 自动跟随赛事年份: {local} → {inferred}")
+        logger.info(f"[astrbot_plugin_overwatch_stats] 自动跟随赛事年份: {local} → {inferred}")
     return inferred
 
 
@@ -519,10 +517,10 @@ def resolve_effective_season(backend_dir: str | Path, config: dict) -> int:
 
     latest = resolve_latest_season(backend_dir)
     if latest is None:
-        logger.info("[OverstatsDeploy] 未读到后端的 query_tool 赛季信息，沿用配置里的赛季 %s", local)
+        logger.info("[astrbot_plugin_overwatch_stats] 未读到后端的 query_tool 赛季信息，沿用配置里的赛季 %s", local)
         return local
     if latest > local:
-        logger.info(f"[OverstatsDeploy] 自动跟随最新赛季: {local} → {latest}")
+        logger.info(f"[astrbot_plugin_overwatch_stats] 自动跟随最新赛季: {local} → {latest}")
     return max(local, latest)
 
 
@@ -553,10 +551,10 @@ def write_config(backend_dir: str | Path, config: dict) -> tuple[bool, str]:
         try:
             py_compile.compile(str(config_file), doraise=True)
         except py_compile.PyCompileError as e:
-            logger.error(f"[OverstatsDeploy] 生成的 config.py 语法错误: {e}")
+            logger.error(f"[astrbot_plugin_overwatch_stats] 生成的 config.py 语法错误: {e}")
             return False, f"生成的 config.py 语法错误: {e}"
     except Exception as e:
-        logger.error(f"[OverstatsDeploy] 写入 config.py 失败: {e}")
+        logger.error(f"[astrbot_plugin_overwatch_stats] 写入 config.py 失败: {e}")
         return False, f"写入配置文件失败: {e}"
 
     return True, f"配置文件已写入: {config_file}"

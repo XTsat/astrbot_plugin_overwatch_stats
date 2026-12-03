@@ -8,12 +8,10 @@
 from __future__ import annotations
 
 import asyncio
-import logging
+from astrbot.api import logger
 import re
 import sys
 from pathlib import Path
-
-logger = logging.getLogger("astrbot")
 
 # Windows 下 subprocess 需要避免控制台窗口弹出
 _CREATIONFLAGS = 0x08000000 if sys.platform == "win32" else 0
@@ -116,7 +114,7 @@ async def _run_git(args: list[str], cwd: str | Path | None = None, timeout: floa
         timeout: 超时秒数
     """
     cmd = ["git", *args]
-    logger.debug(f"[OverstatsDeploy] git: {' '.join(cmd)} (cwd={cwd})")
+    logger.debug(f"[astrbot_plugin_overwatch_stats] git: {' '.join(cmd)} (cwd={cwd})")
     try:
         proc = await asyncio.create_subprocess_exec(
             *cmd,
@@ -188,7 +186,7 @@ async def clone(
 
     # 即使代理默认关闭，网络错误时也自动启用（用户需求：RPC 失败时自动启用加速）
     if not proxy_enabled and _is_network_error(stderr or stdout):
-        logger.info(f"[OverstatsDeploy] 检测到网络错误，自动启用 GitHub 加速代理重试")
+        logger.info(f"[astrbot_plugin_overwatch_stats] 检测到网络错误，自动启用 GitHub 加速代理重试")
         proxy_enabled = True
 
     if rc == 127:

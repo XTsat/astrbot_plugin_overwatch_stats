@@ -70,7 +70,7 @@ def _read_tail_lines(path: Path, lines: int) -> list[str]:
             f.seek(size - read_size)
             data = f.read(read_size)
     except OSError as e:
-        logger.debug(f"[OverstatsDeploy] 读取日志文件失败 {path}: {e}")
+        logger.debug(f"[astrbot_plugin_overwatch_stats] 读取日志文件失败 {path}: {e}")
         return []
 
     text = data.decode("utf-8", errors="replace")
@@ -322,7 +322,7 @@ class DeployManager:
                     # 裸 dict（离线脚本/测试桩）：没有持久化入口，跳过即可
                     return
             except (OSError, TypeError, ValueError) as e:
-                logger.warning(f"[OverstatsDeploy] 回写插件配置失败: {e}")
+                logger.warning(f"[astrbot_plugin_overwatch_stats] 回写插件配置失败: {e}")
 
     async def _sync_ui_state(self, *, keep_failure: bool = False) -> None:
         """把当前后端状态与自动推出的赛季/年份回显到配置页。"""
@@ -402,9 +402,9 @@ class DeployManager:
                         if str(provider_config.get("id", "")) == provider_id:
                             return provider
                 except Exception as e:
-                    logger.warning(f"[OverstatsDeploy] 读取 AstrBot 模型列表失败: {e}")
+                    logger.warning(f"[astrbot_plugin_overwatch_stats] 读取 AstrBot 模型列表失败: {e}")
             logger.warning(
-                f"[OverstatsDeploy] 找不到配置的 AI 锐评模型 {provider_id}，改用当前对话模型"
+                f"[astrbot_plugin_overwatch_stats] 找不到配置的 AI 锐评模型 {provider_id}，改用当前对话模型"
             )
 
         getter = getattr(self._context, "get_using_provider_async", None)
@@ -414,7 +414,7 @@ class DeployManager:
                 if provider is not None:
                     return provider
             except Exception as e:
-                logger.warning(f"[OverstatsDeploy] 读取当前对话模型失败: {e}")
+                logger.warning(f"[astrbot_plugin_overwatch_stats] 读取当前对话模型失败: {e}")
         getter = getattr(self._context, "get_using_provider", None)
         if callable(getter):
             try:
@@ -422,7 +422,7 @@ class DeployManager:
                 if provider is not None:
                     return provider
             except Exception as e:
-                logger.warning(f"[OverstatsDeploy] 读取当前对话模型失败: {e}")
+                logger.warning(f"[astrbot_plugin_overwatch_stats] 读取当前对话模型失败: {e}")
         return None
 
     async def _resolve_analysis_credentials(self) -> dict:
@@ -439,7 +439,7 @@ class DeployManager:
 
         provider = await self._select_analysis_provider()
         if provider is None:
-            logger.warning("[OverstatsDeploy] 没有可用的 AstrBot 模型，AI 锐评暂不启用")
+            logger.warning("[astrbot_plugin_overwatch_stats] 没有可用的 AstrBot 模型，AI 锐评暂不启用")
             return {}
 
         provider_config = getattr(provider, "provider_config", None) or {}
@@ -456,12 +456,12 @@ class DeployManager:
         model = model or str(provider_config.get("model", "") or "").strip()
         if not (api_base and api_key and model):
             logger.warning(
-                f"[OverstatsDeploy] 模型 {provider_config.get('id', '?')} 缺少接口地址/Key/模型名，"
+                f"[astrbot_plugin_overwatch_stats] 模型 {provider_config.get('id', '?')} 缺少接口地址/Key/模型名，"
                 "AI 锐评暂不启用（可在「高级 → AI 锐评」里手动填自定义接口）"
             )
             return {}
         logger.info(
-            f"[OverstatsDeploy] AI 锐评使用模型 {provider_config.get('id', '?')} / {model}"
+            f"[astrbot_plugin_overwatch_stats] AI 锐评使用模型 {provider_config.get('id', '?')} / {model}"
         )
         return {
             "analysis_base_url": api_base,
@@ -670,7 +670,7 @@ class DeployManager:
 
             except Exception as e:
                 err = f"部署过程中发生未预期异常: {e}"
-                logger.exception("[OverstatsDeploy] deploy 异常")
+                logger.exception("[astrbot_plugin_overwatch_stats] deploy 异常")
                 self._set_state(STATE_FAILED, err)
                 logs.append(f"[异常] {err}")
                 return DeployResult(False, err, logs, time.time() - start_time)
@@ -802,7 +802,7 @@ class DeployManager:
 
             except Exception as e:
                 err = f"更新过程中发生未预期异常: {e}"
-                logger.exception("[OverstatsDeploy] update 异常")
+                logger.exception("[astrbot_plugin_overwatch_stats] update 异常")
                 self._set_state(STATE_FAILED, err)
                 logs.append(f"[异常] {err}")
                 return DeployResult(False, err, logs, time.time() - start_time)
@@ -829,7 +829,7 @@ class DeployManager:
         if not self.is_auto_mode:
             if self._install_requested:
                 logger.info(
-                    "[OverstatsDeploy] 当前是 manual 模式，「立即下载并部署后端」不执行（开关已关闭）"
+                    "[astrbot_plugin_overwatch_stats] 当前是 manual 模式，「立即下载并部署后端」不执行（开关已关闭）"
                 )
                 await self._write_back_config(install_now=False)
             return
@@ -844,45 +844,45 @@ class DeployManager:
             return
         if last_failed and not self._is_deployed():
             logger.info(
-                "[OverstatsDeploy] 上次自动安装失败，跳过自动重试"
+                "[astrbot_plugin_overwatch_stats] 上次自动安装失败，跳过自动重试"
                 "（在配置页点「立即下载并部署后端」可重试，详情看 /ow 管理 部署日志）"
             )
             return
 
         if not self._is_deployed():
-            logger.info("[OverstatsDeploy] 自动安装已开启，开始首次部署后端（耗时数分钟）...")
+            logger.info("[astrbot_plugin_overwatch_stats] 自动安装已开启，开始首次部署后端（耗时数分钟）...")
             if not config_writer.has_valid_accounts(self._config):
                 logger.warning(
-                    "[OverstatsDeploy] 大神账号还没填，后端会先用占位账号启动；"
+                    "[astrbot_plugin_overwatch_stats] 大神账号还没填，后端会先用占位账号启动；"
                     "填好账号后执行 /ow 管理 重启后端 才会真正生效"
                 )
             try:
                 result = await self.deploy()
             except Exception as e:
-                logger.warning(f"[OverstatsDeploy] 自动安装异常: {e}（可手动执行 /ow 管理 部署）")
+                logger.warning(f"[astrbot_plugin_overwatch_stats] 自动安装异常: {e}（可手动执行 /ow 管理 部署）")
                 await self._sync_ui_state(keep_failure=True)
                 return
             if result.success:
-                logger.info(f"[OverstatsDeploy] 自动安装成功: {result.message}")
+                logger.info(f"[astrbot_plugin_overwatch_stats] 自动安装成功: {result.message}")
             else:
                 logger.warning(
-                    f"[OverstatsDeploy] 自动安装失败: {result.message}"
+                    f"[astrbot_plugin_overwatch_stats] 自动安装失败: {result.message}"
                     "（可在配置页点「立即下载并部署后端」重试，详情看 /ow 管理 部署日志）"
                 )
             await self._sync_ui_state(keep_failure=True)
             return
 
-        logger.info("[OverstatsDeploy] 自动安装已开启，后端已就绪，自动启动...")
+        logger.info("[astrbot_plugin_overwatch_stats] 自动安装已开启，后端已就绪，自动启动...")
         try:
             result = await self.start()
         except Exception as e:
-            logger.warning(f"[OverstatsDeploy] 自动启动异常: {e}（可手动执行 /ow 管理 部署）")
+            logger.warning(f"[astrbot_plugin_overwatch_stats] 自动启动异常: {e}（可手动执行 /ow 管理 部署）")
             await self._sync_ui_state(keep_failure=True)
             return
         if result.success:
-            logger.info(f"[OverstatsDeploy] 自动启动成功: {result.message}")
+            logger.info(f"[astrbot_plugin_overwatch_stats] 自动启动成功: {result.message}")
         else:
-            logger.warning(f"[OverstatsDeploy] 自动启动失败: {result.message}（可手动执行 /ow 管理 部署）")
+            logger.warning(f"[astrbot_plugin_overwatch_stats] 自动启动失败: {result.message}（可手动执行 /ow 管理 部署）")
         await self._sync_ui_state(keep_failure=True)
 
     async def _handle_install_request(self) -> None:
@@ -895,7 +895,7 @@ class DeployManager:
         """
         try:
             if self.is_backend_ready:
-                logger.info("[OverstatsDeploy] 立即部署：后端已在运行，只关闭开关")
+                logger.info("[astrbot_plugin_overwatch_stats] 立即部署：后端已在运行，只关闭开关")
                 await self._write_back_config(
                     install_now=False,
                     state=self._ui_state_for_runtime(keep_failure=True),
@@ -904,25 +904,25 @@ class DeployManager:
 
             await self._write_back_config(state=UI_STATE_DEPLOYING)
             if self._is_deployed():
-                logger.info("[OverstatsDeploy] 立即部署：代码与虚拟环境已就绪，只启动后端")
+                logger.info("[astrbot_plugin_overwatch_stats] 立即部署：代码与虚拟环境已就绪，只启动后端")
                 result = await self.start()
             else:
                 if not config_writer.has_valid_accounts(self._config):
                     logger.warning(
-                        "[OverstatsDeploy] 大神账号还没填，后端会先用占位账号启动；"
+                        "[astrbot_plugin_overwatch_stats] 大神账号还没填，后端会先用占位账号启动；"
                         "填好账号后执行 /ow 管理 重启后端 才会真正生效"
                     )
-                logger.info("[OverstatsDeploy] 立即部署：开始克隆代码并安装依赖（耗时数分钟）...")
+                logger.info("[astrbot_plugin_overwatch_stats] 立即部署：开始克隆代码并安装依赖（耗时数分钟）...")
                 result = await self.deploy()
 
             if result.success:
-                logger.info(f"[OverstatsDeploy] 立即部署完成：{result.message}")
+                logger.info(f"[astrbot_plugin_overwatch_stats] 立即部署完成：{result.message}")
                 await self._write_back_config(
                     install_now=False,
                     state=self._ui_state_for_runtime(keep_failure=True),
                 )
             else:
-                logger.warning(f"[OverstatsDeploy] 立即部署失败：{result.message}")
+                logger.warning(f"[astrbot_plugin_overwatch_stats] 立即部署失败：{result.message}")
                 await self._write_back_config(
                     install_now=False,
                     state=UI_STATE_FAILED_PREFIX + _clip_reason(result.message),
@@ -932,7 +932,7 @@ class DeployManager:
             # 回写；开关保持 True，下次加载接着装（已 clone 的部分 deploy 会复用）。
             raise
         except Exception as e:
-            logger.warning(f"[OverstatsDeploy] 立即部署异常：{e}")
+            logger.warning(f"[astrbot_plugin_overwatch_stats] 立即部署异常：{e}")
             await self._write_back_config(
                 install_now=False,
                 state=UI_STATE_FAILED_PREFIX + _clip_reason(str(e)),
@@ -943,7 +943,7 @@ class DeployManager:
         try:
             await self._runner.cleanup()
         except Exception as e:
-            logger.warning(f"[OverstatsDeploy] cleanup 异常: {e}")
+            logger.warning(f"[astrbot_plugin_overwatch_stats] cleanup 异常: {e}")
 
     # ------------------------------------------------------------------ #
     # 后端卸载（独立于插件卸载，实现安全隔离）

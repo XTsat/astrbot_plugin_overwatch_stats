@@ -12,7 +12,7 @@
 from __future__ import annotations
 
 import asyncio
-import logging
+from astrbot.api import logger
 import time
 from typing import Any, Callable, Coroutine, Dict, Optional, Tuple
 
@@ -24,8 +24,6 @@ from ..domain.notice_text import (
     build_timeout_warning_text,
     extract_bnet_id,
 )
-
-logger = logging.getLogger("astrbot")
 
 CONGESTION_RUNNING_THRESHOLD = 3   # 在执行指令数达到此值即视为服务繁忙（预警文案切换）
 

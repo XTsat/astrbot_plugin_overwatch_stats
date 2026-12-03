@@ -122,12 +122,12 @@ class AstrBotPlatformAdapter:
                 timeout=_REACTION_TIMEOUT,
             )
         except Exception as exc:  # 贴表情只是锦上添花
-            logger.warning(f'[Overstats] 进度贴表情失败，本次改用文字提示: {exc}')
+            logger.warning(f'[astrbot_plugin_overwatch_stats] 进度贴表情失败，本次改用文字提示: {exc}')
             return False
 
         # 部分协议端不抛异常，只在响应里标 failed
         if isinstance(resp, dict) and resp.get('status') == 'failed':
-            logger.warning(f'[Overstats] 进度贴表情失败，本次改用文字提示: {resp.get("wording") or resp.get("retcode")}')
+            logger.warning(f'[astrbot_plugin_overwatch_stats] 进度贴表情失败，本次改用文字提示: {resp.get("wording") or resp.get("retcode")}')
             return False
         return True
 

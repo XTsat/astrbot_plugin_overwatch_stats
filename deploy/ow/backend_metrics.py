@@ -14,11 +14,9 @@
 from __future__ import annotations
 
 import sqlite3
-import logging
+from astrbot.api import logger
 from pathlib import Path
 from typing import Optional
-
-logger = logging.getLogger("astrbot")
 
 
 class BackendMetricsReader:

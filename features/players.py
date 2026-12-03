@@ -1,11 +1,9 @@
 """玩家数据类指令逻辑：详情卡片 / 对局 / 单局详细 / 历史段位 / 同玩查询。"""
 import asyncio
 import base64
-import logging
+from astrbot.api import logger
 from astrbot.api.event import AstrMessageEvent
 import aiohttp
-
-logger = logging.getLogger("astrbot")
 
 
 async def dashen_profile(plugin, event: AstrMessageEvent, arg1: str = '', arg2: str = ''):
@@ -227,18 +225,22 @@ async def dashen_match_detail(plugin, event: AstrMessageEvent, arg1: str = '', a
                 if error_data is not None:
                     err_msg = error_data.get('message', '未知后端 service 错误')
                     logger.error(f'获取单局详细失败 HTTP {resp.status}: {err_msg} | bnet={target_id} index={index}')
+                    plugin._report_monitor_error(f'获取单局详细失败 HTTP {resp.status}: {err_msg} | bnet={target_id} index={index}')
                     yield plugin._plain_error_result(event, f'❌ 获取单局详细失败：{err_msg}')
                 else:
                     logger.error(f'获取单局详细失败 HTTP {resp.status}: 无法解析错误响应 | bnet={target_id} index={index}')
+                    plugin._report_monitor_error(f'获取单局详细失败 HTTP {resp.status}: 无法解析错误响应 | bnet={target_id} index={index}')
                     yield plugin._plain_error_result(event, f'❌ 后端接口响应异常，状态码: {resp.status}')
                 return
         if resp_data is None:
             logger.error(f'获取单局详细: 重试耗尽 | bnet={target_id} index={index}')
+            plugin._report_monitor_error(f'获取单局详细: 重试耗尽 | bnet={target_id} index={index}')
             yield plugin._plain_error_result(event, '❌ 获取单局详细失败：后端重试耗尽，请稍后重试')
             return
         raw_img_list = resp_data.get('replies', [])
         if not raw_img_list:
             logger.error(f'获取单局详细: replies 为空 | bnet={target_id} index={index}')
+            plugin._report_monitor_error(f'获取单局详细: replies 为空 | bnet={target_id} index={index}')
             yield plugin._plain_error_result(event, '❌ 未能生成该单局的详细图片链接')
             return
         collected_images: list[bytes] = []
@@ -286,6 +288,7 @@ async def dashen_match_detail(plugin, event: AstrMessageEvent, arg1: str = '', a
                 yield r
     except Exception as e:
         logger.error(f'处理单局详细图片异常：{e}')
+        plugin._report_monitor_error(f'处理单局详细图片异常：{e}', exc=e)
         yield plugin._plain_error_result(event, '❌ 处理图片请求时发生 system 错误')
     finally:
         await plugin._finalize_business_status_prompt(prompt_token, success, cmd_name='单局详细', error_code=err_code)

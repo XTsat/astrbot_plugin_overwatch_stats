@@ -1,8 +1,6 @@
 """英雄资料类指令逻辑：英雄对比。"""
-import logging
+from astrbot.api import logger
 from astrbot.api.event import AstrMessageEvent
-
-logger = logging.getLogger("astrbot")
 
 
 async def ow_hero_compare(

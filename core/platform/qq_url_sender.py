@@ -15,12 +15,10 @@
 from __future__ import annotations
 
 import asyncio
-import logging
+from astrbot.api import logger
 import random
 import time
 from dataclasses import dataclass
-
-logger = logging.getLogger("astrbot")
 
 # QQ 图片（file_type=1）只认 png/jpg
 IMAGE_FILE_TYPE = 1
@@ -195,7 +193,7 @@ async def send_images_by_url(
     # 一次调用只留一条日志：成功给结果与耗时，失败把逐张原因拼在后面
     if errors:
         logger.warning(
-            f"[Overstats] URL 直传{tag} {who}{sent}/{total} 张成功, total={total_ms}ms, "
+            f"[astrbot_plugin_overwatch_stats] URL 直传{tag} {who}{sent}/{total} 张成功, total={total_ms}ms, "
             f"失败: {'; '.join(errors)}"
         )
     elif total == 1:
@@ -203,10 +201,10 @@ async def send_images_by_url(
         tail = f"upload={upload_ms}ms, srv 直发" if srv_send_msg else (
             f"upload={upload_ms}ms, deliver={deliver_ms}ms"
         )
-        logger.info(f"[Overstats] URL 直传{tag} {who}1/1 张成功, total={total_ms}ms ({tail})")
+        logger.info(f"[astrbot_plugin_overwatch_stats] URL 直传{tag} {who}1/1 张成功, total={total_ms}ms ({tail})")
     else:
         logger.info(
-            f"[Overstats] URL 直传{tag} {who}{total}/{total} 张成功, total={total_ms}ms, "
+            f"[astrbot_plugin_overwatch_stats] URL 直传{tag} {who}{total}/{total} 张成功, total={total_ms}ms, "
             f"平均={total_ms // max(1, total)}ms/张, 并发={concurrency}"
         )
     return UrlSendResult(total, sent, "; ".join(errors), failed)

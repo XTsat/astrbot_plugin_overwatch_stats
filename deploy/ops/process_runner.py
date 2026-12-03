@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 import asyncio
-import logging
+from astrbot.api import logger
 import signal
 import sys
 from collections import deque
@@ -17,8 +17,6 @@ from pathlib import Path
 from typing import Optional
 
 import aiohttp
-
-logger = logging.getLogger("astrbot")
 
 _CREATIONFLAGS = 0x08000000 if sys.platform == "win32" else 0
 
@@ -60,7 +58,7 @@ class ProcessRunner:
             try:
                 self._log_file.parent.mkdir(parents=True, exist_ok=True)
             except Exception as e:
-                logger.warning(f"[OverstatsBackend] 创建日志目录失败: {e}")
+                logger.warning(f"[astrbot_plugin_overwatch_stats] 创建日志目录失败: {e}")
                 self._log_file = None
 
     @property
@@ -91,7 +89,7 @@ class ProcessRunner:
                 self._file_write_count = 0
                 self._trim_log_file()
         except Exception as e:
-            logger.debug(f"[OverstatsBackend] 写入日志文件失败: {e}")
+            logger.debug(f"[astrbot_plugin_overwatch_stats] 写入日志文件失败: {e}")
 
     def _trim_log_file(self):
         """裁剪日志文件，保留最新 max_file_log_lines 行。"""
@@ -106,7 +104,7 @@ class ProcessRunner:
                     "\n".join(trimmed) + "\n", encoding="utf-8"
                 )
         except Exception as e:
-            logger.debug(f"[OverstatsBackend] 裁剪日志文件失败: {e}")
+            logger.debug(f"[astrbot_plugin_overwatch_stats] 裁剪日志文件失败: {e}")
 
     def get_file_logs(self, lines: int = 10) -> list[str]:
         """从持久化日志文件中读取最新的 N 行。
@@ -125,7 +123,7 @@ class ProcessRunner:
                 return all_lines
             return all_lines[-lines:] if all_lines else []
         except Exception as e:
-            logger.debug(f"[OverstatsBackend] 读取日志文件失败: {e}")
+            logger.debug(f"[astrbot_plugin_overwatch_stats] 读取日志文件失败: {e}")
             return []
 
     def get_recent_logs(self, lines: int = 50) -> list[str]:
@@ -208,7 +206,7 @@ class ProcessRunner:
                 line = line_bytes.decode("utf-8", errors="replace").rstrip("\r\n")
                 if line:
                     self._append_log(line)
-                    logger.debug(f"[OverstatsBackend] {line}")
+                    logger.debug(f"[astrbot_plugin_overwatch_stats] {line}")
         except asyncio.CancelledError:
             pass
         except Exception as e:
@@ -335,7 +333,7 @@ class ProcessRunner:
         try:
             await self.stop(timeout=5.0)
         except Exception as e:
-            logger.warning(f"[OverstatsBackend] 异步停止异常，尝试同步兜底: {e}")
+            logger.warning(f"[astrbot_plugin_overwatch_stats] 异步停止异常，尝试同步兜底: {e}")
             self._sync_kill_fallback()
 
     def _sync_kill_fallback(self):
@@ -356,8 +354,8 @@ class ProcessRunner:
             else:
                 import os
                 os.kill(pid, signal.SIGKILL)
-            logger.info(f"[OverstatsBackend] 同步兜底已强制终止进程 PID={pid}")
+            logger.info(f"[astrbot_plugin_overwatch_stats] 同步兜底已强制终止进程 PID={pid}")
         except Exception as e:
-            logger.error(f"[OverstatsBackend] 同步兜底杀进程失败 PID={pid}: {e}")
+            logger.error(f"[astrbot_plugin_overwatch_stats] 同步兜底杀进程失败 PID={pid}: {e}")
         finally:
             self._process = None

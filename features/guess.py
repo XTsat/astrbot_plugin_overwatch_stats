@@ -6,14 +6,12 @@
 """
 import asyncio
 import base64
-import logging
+from astrbot.api import logger
 import random
 import time
 
 import aiohttp
 from astrbot.api.event import AstrMessageEvent
-
-logger = logging.getLogger("astrbot")
 
 CMD_NAME = 'ow 猜猜'
 
@@ -136,10 +134,12 @@ async def ow_guess(plugin, event: AstrMessageEvent, arg1: str = '', arg2: str = 
                         error_data = None
                     err_msg = (error_data or {}).get('message') or f'后端接口响应异常，状态码: {resp.status}'
                     logger.error(f'OW猜猜出题失败 HTTP {resp.status}: {err_msg} | type={payload["question_type"]}')
+                    plugin._report_monitor_error(f'OW猜猜出题失败 HTTP {resp.status}: {err_msg} | type={payload["question_type"]}')
                     yield plugin._plain_error_result(event, f'❌ {err_msg}')
                     return
         except Exception as exc:
             logger.error(f'OW猜猜请求异常: {exc} | type={payload["question_type"]}')
+            plugin._report_monitor_error(f'OW猜猜请求异常: {exc} | type={payload["question_type"]}', exc=exc)
             yield plugin._plain_error_result(event, '❌ 获取猜猜题目失败，请稍后重试。')
             return
 
