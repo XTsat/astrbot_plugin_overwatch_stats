@@ -133,6 +133,10 @@ _ACTIVE_JOB: ContextVar[dict | None] = ContextVar('overstats_active_job', defaul
 # 魔数口径与 core/domain/image_cache.is_valid_image_head 共用（单一数据源）。
 _IMAGE_MAX_BYTES = 20 * 1024 * 1024  # QQ 富媒体图片软限制 20MB，超过会被降级为文件卡片
 
+# 面向用户的插件名，必须与 metadata.yaml 的 display_name 一致。
+# 帮助/速查/完整清单三处标题都用它，避免改名时漏掉某一处。
+_PLUGIN_DISPLAY_NAME = '守望先锋国服数据查询'
+
 # 后端错误码 -> 面向用户的中文文案。
 # 后端（Overstats）部分错误的 message 是英文技术描述（如 hero_treemap_empty），
 # 直接透出到 QQ 对用户不友好，在 _fetch_image 统一改写，业务层无需逐个适配。
@@ -2672,7 +2676,7 @@ class OverstatsPlugin(Star):
         if unmatched_cmd:
             cmd_display = unmatched_cmd[:50] + ("..." if len(unmatched_cmd) > 50 else "")
             header = f"❌ `{cmd_display}` 暂时未匹配到指令\n\n"
-        text = header + """📌 Overstats 快速指南
+        text = header + f"""📌 {_PLUGIN_DISPLAY_NAME} · 快速指南
 
 🔗 ➤ <qqbot-cmd-input text="ow 绑定 " show="绑定" reference="false" />示例：ow 绑定 Player#12345
 📊 ➤ <qqbot-cmd-input text="ow 今日 " show="今日" reference="false" /> ➤ <qqbot-cmd-input text="ow 昨日 " show="昨日" reference="false" /> ➤ <qqbot-cmd-input text="ow 本周 " show="本周" reference="false" /> ➤ <qqbot-cmd-input text="ow 赛季 " show="赛季" reference="false" />
@@ -3103,7 +3107,7 @@ class OverstatsPlugin(Star):
     @ow_root.command('全部')
     async def show_all_commands(self, event: AstrMessageEvent):
         """展示完整指令清单（/ow 指令集）"""
-        text = """📋 **【Overstats 完整指令清单】**（统一以 ow 开头，不带别称，避免与其它插件撞车）
+        text = f"""📋 **【{_PLUGIN_DISPLAY_NAME} · 完整指令清单】**（统一以 ow 开头，不带别称，避免与其它插件撞车）
 
 🔹 **基础：** /ow 帮助 · /ow 全部 · /ow 速查 · /ow 绑定 [战网ID] · /ow 取图
 🔹 **战绩总结：** /ow 今日 · /ow 昨日 · /ow 本周 · /ow 赛季 [赛季号]
@@ -3197,8 +3201,8 @@ class OverstatsPlugin(Star):
 
     @ow_root.command('帮助')
     async def ow_help(self, event: AstrMessageEvent):
-        """显示 Overstats 查询菜单，列出所有常用指令入口。"""
-        help_text = """📌 Overstats 帮助（所有指令都以 ow 开头）
+        """显示本插件的分类指令导航（帮助），列出所有常用指令入口。"""
+        help_text = f"""📌 {_PLUGIN_DISPLAY_NAME} · 帮助（所有指令都以 ow 开头）
 
 🔗 ➤ <qqbot-cmd-input text="ow 绑定 " show="绑定" reference="false" />示例：ow 绑定 Player#12345
 📋 ➤ <qqbot-cmd-input text="ow 今日 " show="今日" reference="false" /> ➤ <qqbot-cmd-input text="ow 昨日 " show="昨日" reference="false" /> ➤ <qqbot-cmd-input text="ow 本周 " show="本周" reference="false" /> ➤ <qqbot-cmd-input text="ow 赛季 " show="赛季" reference="false" />可选赛季号（长图，约 1-2 分钟）
@@ -3595,7 +3599,7 @@ class OverstatsPlugin(Star):
             yield event.plain_result("⚠️ 此命令仅限 Bot 管理员或群主/群管理员使用")
             return
 
-        text = """🛠️ 管理员维护指令帮助（统一以 ow 管理 开头）
+        text = f"""🛠️ {_PLUGIN_DISPLAY_NAME} · 管理员帮助（统一以 ow 管理 开头）
 
 🔧 **维护管理：**
 • <qqbot-cmd-input text="ow 管理 维护 " show="维护 内容" reference="false" /> 开启维护模式（如：ow 管理 维护 服务升级中，暂停服务）
