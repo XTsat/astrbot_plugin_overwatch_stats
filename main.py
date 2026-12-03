@@ -2516,10 +2516,8 @@ class OverstatsPlugin(Star):
             (['ow 赛事'], self.ow_esports),
             (['ow 分布'], self.get_rank_distribution),
             (['ow 活动'], self.ow_activities),
-            (['ow banpick'], self.ban_pick_stats),
-            (['ow mappick'], self.map_pick_stats),
-            (['ow 皮肤'], self.skin_search),
             (['ow 更新'], self.ow_patch_notes),
+            (['ow 选禁榜'], self.ban_pick_stats),
             (['ow 省榜'], self.ow_rank_leaderboard),
             (['ow 绝活榜'], self.ow_hero_leaderboard),
             (['ow 对比'], self.ow_hero_compare),
@@ -3115,7 +3113,8 @@ class OverstatsPlugin(Star):
 🔹 **强度与图表：** /ow 快速强度 · /ow 竞技强度 · /ow 快速云图 · /ow 竞技云图 · /ow 地图云图 · /ow 分布
 🔹 **排行榜：** /ow 省榜 省份 位置 · /ow 绝活榜 省份 英雄
 🔹 **英雄资料：** /ow 百科 英雄名 [问题] · /ow 威能 英雄名 · /ow 英雄 英雄名 · /ow 对比 玩家1 玩家2 · /ow 猜猜
-🔹 **资讯：** /ow 商店 · /ow 皮肤 关键词 · /ow 赛事 · /ow 活动 · /ow 更新 latest/small/big · /ow banpick · /ow mappick
+🔹 **资讯：** /ow 商店 · /ow 赛事 · /ow 活动 · /ow 更新 latest/small/big
+🔹 **大盘数据：** /ow 选禁榜 [快速|竞技] [段位]
 🔹 **群配置（群主/管理员）：** /ow 群 配置 · /ow 群 适配开 [昵称] · /ow 群 适配精确 · /ow 群 适配关
 🔹 **管理员：** /ow 管理 帮助（部署、运维、维护、封禁全部入口）
 """
@@ -3210,10 +3209,11 @@ class OverstatsPlugin(Star):
 📈 ➤ <qqbot-cmd-input text="ow 快速强度 " show="快速强度" reference="false" />可选对局数 ➤ <qqbot-cmd-input text="ow 竞技强度 " show="竞技强度" reference="false" />可选对局数 ➤ <qqbot-cmd-input text="ow 分布 " show="分布" reference="false" />可选 快速/竞技 段位
 🗺️ ➤ <qqbot-cmd-input text="ow 快速云图 " show="快速云图" reference="false" /> ➤ <qqbot-cmd-input text="ow 竞技云图 " show="竞技云图" reference="false" /> ➤ <qqbot-cmd-input text="ow 地图云图 " show="地图云图" reference="false" /> ➤ <qqbot-cmd-input text="ow 段位 " show="段位" reference="false" />
 🏆 ➤ <qqbot-cmd-input text="ow 省榜 " show="省榜" reference="false" />省份 位置 ➤ <qqbot-cmd-input text="ow 绝活榜 " show="绝活榜" reference="false" />省份 英雄 开放
-⚔️ ➤ <qqbot-cmd-input text="ow 百科 " show="百科" reference="false" />英雄名 可选问题 ➤ <qqbot-cmd-input text="ow 威能 " show="威能" reference="false" />英雄名 ➤ <qqbot-cmd-input text="ow 英雄 " show="英雄" reference="false" />英雄名 快速/竞技 段位 ➤ <qqbot-cmd-input text="ow banpick " show="banpick" reference="false" />可选 快速/竞技 段位 ➤ <qqbot-cmd-input text="ow mappick " show="mappick" reference="false" />
+⚔️ ➤ <qqbot-cmd-input text="ow 百科 " show="百科" reference="false" />英雄名 可选问题 ➤ <qqbot-cmd-input text="ow 威能 " show="威能" reference="false" />英雄名 ➤ <qqbot-cmd-input text="ow 英雄 " show="英雄" reference="false" />英雄名 快速/竞技 段位
 📚 ➤ <qqbot-cmd-input text="ow 对比 " show="对比" reference="false" />玩家1 玩家2 可选英雄/模式/赛季 ➤ <qqbot-cmd-input text="ow 猜猜 " show="猜猜" reference="false" />可选题型
-🌍 ➤ <qqbot-cmd-input text="ow 同玩 " show="同玩" reference="false" />ID1 ID2 ➤ <qqbot-cmd-input text="ow 商店 " show="商店" reference="false" /> ➤ <qqbot-cmd-input text="ow 皮肤 " show="皮肤" reference="false" /> ➤ <qqbot-cmd-input text="ow 赛事 " show="赛事" reference="false" /> ➤ <qqbot-cmd-input text="ow 活动 " show="活动" reference="false" />
-📰 ➤ <qqbot-cmd-input text="ow 更新 " show="更新" reference="false" />latest/small/big
+🌍 ➤ <qqbot-cmd-input text="ow 同玩 " show="同玩" reference="false" />ID1 ID2 ➤ <qqbot-cmd-input text="ow 商店 " show="商店" reference="false" /> ➤ <qqbot-cmd-input text="ow 赛事 " show="赛事" reference="false" />
+🌐 ➤ <qqbot-cmd-input text="ow 选禁榜 " show="选禁榜" reference="false" />可选 快速/竞技 段位
+📰 ➤ <qqbot-cmd-input text="ow 活动 " show="活动" reference="false" /> ➤ <qqbot-cmd-input text="ow 更新 " show="更新" reference="false" />latest/small/big
 🎁 ➤ 段位关键词：青铜/白银/黄金/白金/钻石/大师/宗师/英杰
 💡 大部分指令都可以带 战网id 参数，查询对应的数据，无需重新绑定
 💡 发送 <qqbot-cmd-input text="ow 全部 " show="全部" reference="false" /> 可查看完整指令清单，<qqbot-cmd-input text="ow 管理 帮助 " show="管理帮助" reference="false" /> 可查看管理员指令。
@@ -3427,28 +3427,16 @@ class OverstatsPlugin(Star):
         async for r in self._run_with_cmd_slot(event, lambda: features_info.ow_activities(self, event)):
             yield r
 
-    @ow_root.command('banpick')
-    async def ban_pick_stats(self, event: AstrMessageEvent, arg1: str = '', arg2: str = ''):
-        """获取本周天梯英雄大盘的选禁用排行（可选模式/段位）。"""
-        async for r in self._run_with_cmd_slot(event, lambda: features_info.ban_pick_stats(self, event, arg1, arg2)):
-            yield r
-
-    @ow_root.command('mappick')
-    async def map_pick_stats(self, event: AstrMessageEvent):
-        """从最新补丁中检索当前赛季地图池与轮换出场情况。"""
-        async for r in self._run_with_cmd_slot(event, lambda: features_info.map_pick_stats(self, event)):
-            yield r
-
-    @ow_root.command('皮肤')
-    async def skin_search(self, event: AstrMessageEvent, keyword: str = ''):
-        """检索包含指定关键词的精选上架皮肤商品卡片。"""
-        async for r in self._run_with_cmd_slot(event, lambda: features_info.skin_search(self, event, keyword)):
-            yield r
-
     @ow_root.command('更新')
     async def ow_patch_notes(self, event: AstrMessageEvent, kind: str = 'latest'):
         """拉取外服更新日志卡片（参数：latest / small / big）。"""
         async for r in self._run_with_cmd_slot(event, lambda: features_info.ow_patch_notes(self, event, kind)):
+            yield r
+
+    @ow_root.command('选禁榜')
+    async def ban_pick_stats(self, event: AstrMessageEvent, arg1: str = '', arg2: str = ''):
+        """获取本周天梯英雄大盘的选禁用排行（可选模式/段位）。"""
+        async for r in self._run_with_cmd_slot(event, lambda: features_info.ban_pick_stats(self, event, arg1, arg2)):
             yield r
 
 

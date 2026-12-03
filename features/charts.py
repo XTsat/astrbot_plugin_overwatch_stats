@@ -217,7 +217,7 @@ async def ow_hero_pick(plugin, event: AstrMessageEvent, arg1: str = '', arg2: st
 async def get_rank_distribution(plugin, event: AstrMessageEvent, arg1: str = '', arg2: str = ''):
     """天梯环境概览：选取率 / 胜率 / 禁用率三栏各取 TOP 6（可选模式/段位）。
 
-    与 banpick 的 `view=ranking`（全英雄按选取率排序的长列表）是上游两个不同的
+    与「选禁榜」的 `view=ranking`（全英雄按选取率排序的长列表）是上游两个不同的
     视图；此前这里也传 ranking，导致两条指令出同一张图。
     """
     _positional, kw = plugin._extract_keywords([arg1, arg2])

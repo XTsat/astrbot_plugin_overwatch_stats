@@ -91,57 +91,13 @@ async def ban_pick_stats(plugin, event: AstrMessageEvent, arg1: str = '', arg2: 
         img_bytes, error_data, err_code = await plugin._fetch_image('/ow-hero-pick-rate/image', payload)
         if img_bytes:
             success = True
-            async for r in plugin._send_image_result(event, img_bytes, 'banpick'):
+            async for r in plugin._send_image_result(event, img_bytes, '选禁榜'):
                 yield r
         else:
             err_msg = error_data.get('message') if error_data else '无法获取全英雄排行。'
             yield plugin._plain_error_result(event, f'❌ {err_msg}')
     finally:
-        await plugin._finalize_business_status_prompt(prompt_token, success, cmd_name='banpick', error_code=err_code)
-
-
-async def map_pick_stats(plugin, event: AstrMessageEvent):
-    """从最新补丁中检索当前赛季地图池与轮换出场情况。"""
-    status_text, prompt_token, _maintenance_stop = await plugin._prepare_business_status_prompt(event, '🗺️ 正在从最新版本补丁中检索当前赛季地图池与轮换出场...')
-    if status_text:
-        yield event.plain_result(status_text)
-    if _maintenance_stop:
-        return
-    success = False
-    err_code = ''
-    try:
-        img_bytes, error_data, err_code = await plugin._fetch_image('/patch-notes/image', {'patch_kind': 'latest'})
-        if img_bytes:
-            success = True
-            async for r in plugin._send_image_result(event, img_bytes, 'mappick'):
-                yield r
-        else:
-            err_msg = error_data.get('message') if error_data else '无法拉取最新地图池分布。'
-            yield plugin._plain_error_result(event, f'❌ {err_msg}')
-    finally:
-        await plugin._finalize_business_status_prompt(prompt_token, success, cmd_name='mappick', error_code=err_code)
-
-
-async def skin_search(plugin, event: AstrMessageEvent, keyword: str = ''):
-    """检索包含指定关键词的精选上架皮肤商品卡片。"""
-    status_text, prompt_token, _maintenance_stop = await plugin._prepare_business_status_prompt(event, f"🔍 正在检索包含关键词【{keyword or '最新'}】的精选上架皮肤商品卡片，可用参数 关键词")
-    if status_text:
-        yield event.plain_result(status_text)
-    if _maintenance_stop:
-        return
-    success = False
-    err_code = ''
-    try:
-        img_bytes, error_data, err_code = await plugin._fetch_image('/ow-shop/image')
-        if img_bytes:
-            success = True
-            async for r in plugin._send_image_result(event, img_bytes, '皮肤搜索'):
-                yield r
-        else:
-            err_msg = error_data.get('message') if error_data else '无法获取精选皮肤卡片。'
-            yield plugin._plain_error_result(event, f'❌ {err_msg}')
-    finally:
-        await plugin._finalize_business_status_prompt(prompt_token, success, cmd_name='皮肤搜索', error_code=err_code)
+        await plugin._finalize_business_status_prompt(prompt_token, success, cmd_name='选禁榜', error_code=err_code)
 
 
 async def ow_patch_notes(plugin, event: AstrMessageEvent, kind: str = 'latest'):
@@ -167,6 +123,15 @@ async def ow_patch_notes(plugin, event: AstrMessageEvent, kind: str = 'latest'):
             success = True
             async for r in plugin._send_image_result(event, img_bytes, 'ow 更新'):
                 yield r
+            if kind == 'latest' and plugin._progress_style != 'none':
+                # 只在用户没指定类型时提示，已经会挑参数的人不用每次都被念一遍；
+                # 「不回复中间步骤」模式下同理不追加
+                yield event.plain_result(plugin._format_markdown_by_platform(
+                    event,
+                    '💡 换参数可以看别的补丁：'
+                    '<qqbot-cmd-input text="ow 更新 small " show="小补丁" reference="false" />（小补丁）、'
+                    '<qqbot-cmd-input text="ow 更新 big " show="大补丁" reference="false" />（大版本补丁）',
+                ))
         else:
             err_msg = error_data.get('message') if error_data else '获取更新日志失败。'
             yield plugin._plain_error_result(event, f'❌ {err_msg}')
