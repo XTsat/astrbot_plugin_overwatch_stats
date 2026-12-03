@@ -197,18 +197,27 @@
 
 ### 数据
 
-后端、赛季与限流参数，默认值就能用；换赛季、端口冲突时才需要展开。
+后端、赛季与限流参数，默认值就能用；赛季会自动跟随，端口冲突或换榜时才需要动。
 
 <details>
-<summary>赛季与区服（6 项）</summary>
+<summary>赛季自动跟随（3 项）</summary>
 
 | 配置项 | 类型 | 默认值 | 说明 |
 | :--- | :--- | :--- | :--- |
-| 赛事年份参数（`dashen_dts`） | int | `2026` | DTS 年份，跨年才改 |
-| 区服编号（`dashen_server`） | int | `1` | 通常不用动 |
-| 当前赛季编号（`dashen_current_season`） | int | `24` | 新赛季改成新编号 |
+| 自动跟随赛季与年份（`dashen_season_auto`） | bool | `true` | 开：从后端赛季资源推赛季编号与赛事年份，新赛季不用手改；关：下面两项按手填值走 |
+| 当前赛季编号（`dashen_current_season`） | int | `24` | 插件自动维护，仅供查看；关闭自动跟随后可手改 |
+| 赛事年份（`dashen_dts`） | int | `2026` | 插件按最新赛季年份自动维护；关闭自动跟随后可手改，跨年查不到数据先看这项 |
+
+</details>
+
+<details>
+<summary>其它参数（4 项）</summary>
+
+| 配置项 | 类型 | 默认值 | 说明 |
+| :--- | :--- | :--- | :--- |
 | 历史数据起点（`dashen_history_start_season`） | int | `15` | 能往前查多早 |
-| 英雄榜赛季（`ow_hero_leaderboard_cn_season`） | int | `4` | 国服英雄榜用哪一季 |
+| 区服编号（`dashen_server`） | int | `1` | 账号所在区，国服填 1，改错查不到 |
+| 英雄榜赛季（`ow_hero_leaderboard_cn_season`） | int | `4` | 国服英雄榜用哪一季，和上面的赛季号不是一套 |
 | 猜猜资源目录（`ow_guess_asset_root`） | string | `ow_guess_assets` | 题面图片/音频目录 |
 
 </details>

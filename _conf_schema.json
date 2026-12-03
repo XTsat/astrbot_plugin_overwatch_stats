@@ -194,40 +194,55 @@
     "description": "数据",
     "hint": "后端、赛季与限流参数，默认值即可",
     "items": {
-      "赛季与区服": {
+      "赛季自动跟随": {
         "type": "object",
-        "description": "赛季与区服",
-        "hint": "换赛季、换区服时才需要动",
+        "description": "赛季自动跟随",
+        "hint": "由插件按后端自带的赛季资源推算，赛季更新不用手改；展开可看当前生效的赛季与年份",
         "collapsed": true,
         "items": {
-          "dashen_dts": {
-            "description": "赛事年份参数",
-            "type": "int",
-            "hint": "传给大神接口的 DTS 年份，默认 2026，跨年才需要改。",
-            "default": 2026
-          },
-          "dashen_server": {
-            "description": "区服编号",
-            "type": "int",
-            "hint": "默认 1，通常不用动。",
-            "default": 1
+          "dashen_season_auto": {
+            "description": "自动跟随赛季与年份",
+            "type": "bool",
+            "hint": "开（默认）：生成后端配置时从最新赛季推出赛季编号和赛事年份，新赛季上线不用手改；关：下面两项完全按你填的值走。",
+            "obvious_hint": true,
+            "default": true
           },
           "dashen_current_season": {
-            "description": "当前赛季编号",
+            "description": "当前赛季编号（自动维护）",
             "type": "int",
-            "hint": "新赛季开启后改成新编号，否则查不到当季数据。",
+            "hint": "插件写入最新赛季，仅供查看；关掉自动跟随后可以手改。上游后端自己也会把远程赛季和这个值取较大者。",
             "default": 24
           },
+          "dashen_dts": {
+            "description": "赛事年份（自动维护）",
+            "type": "int",
+            "hint": "由最新赛季的年份推出（如 Y2026S1 → 2026），仅供查看；关掉自动跟随后可以手改。跨年后突然查不到数据时先看这一项。",
+            "default": 2026
+          }
+        }
+      },
+      "其它参数": {
+        "type": "object",
+        "description": "其它参数",
+        "hint": "历史范围、区服与资源目录，一般不用改",
+        "collapsed": true,
+        "items": {
           "dashen_history_start_season": {
             "description": "历史数据起点",
             "type": "int",
             "hint": "能往前查多早的历史；默认 15，调大可以少拉一些旧数据。",
             "default": 15
           },
+          "dashen_server": {
+            "description": "区服编号",
+            "type": "int",
+            "hint": "账号所在区，国服填 1；改错会直接查不到数据。",
+            "default": 1
+          },
           "ow_hero_leaderboard_cn_season": {
             "description": "英雄榜赛季",
             "type": "int",
-            "hint": "国服英雄排行榜用哪一季，默认 4。",
+            "hint": "国服英雄排行榜用哪一季，默认 4；这个编号和上面的赛季号不是一套，换榜才需要改。",
             "default": 4
           },
           "ow_guess_asset_root": {

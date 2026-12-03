@@ -221,19 +221,26 @@ class DeployManager:
         """后端代码与虚拟环境是否都已就位（不检查进程）。"""
         return (self._backend_dir / "run.py").exists() and venv_ops.exists(self._venv_dir)
 
-    def _basic_config_group(self) -> dict | None:
-        """定位 schema 的「基础」组，回写装在这一组里。
+    def _config_group_for(self, key: str) -> dict | None:
+        """找到包含 ``key`` 的配置组，回写装在该组里。
 
-        配置对象通常还是分组的；离线脚本或测试桩传入拍平结构时退回顶层，
-        两条路径都能写，回写失败也不会影响部署本身。非 dict（未注入）返回 None。
+        schema 是「顶层组 → 子组 → 叶子项」最多两层，这里按这个深度找；找不到时
+        退回顶层（离线脚本/测试桩传拍平结构）。非 dict（未注入）返回 None。
         """
         raw = self._raw_config
         if not isinstance(raw, dict):
             return None
-        group = raw.get("基础")
-        if isinstance(group, dict):
-            return group
-        return raw
+        if key in raw:
+            return raw
+        for group in raw.values():
+            if not isinstance(group, dict):
+                continue
+            if key in group:
+                return group
+            for sub in group.values():
+                if isinstance(sub, dict) and key in sub:
+                    return sub
+        return None
 
     def _ui_state_for_runtime(self, *, keep_failure: bool) -> str:
         """按运行状态推出配置页该显示的后端状态。
@@ -261,26 +268,34 @@ class DeployManager:
         *,
         install_now: bool | None = None,
         state: str | None = None,
+        values: dict[str, object] | None = None,
     ) -> None:
-        """把一次性开关与状态字段写回插件配置（值未变化时不落盘）。
+        """把插件维护的字段写回配置页（值未变化时不落盘）。
 
         配置页保存配置会热重载插件，所以「立即下载」只能做成「打开开关 + 保存」
-        再由插件在加载时读到 True 后自己关掉；结果写进 ``backend_state`` 供用户
-        在同一个页面看到，不用去翻日志。
+        再由插件在加载时读到 True 后自己关掉；结果写进 ``backend_state`` 与赛季
+        相关字段，供用户在同一个页面看到，不用去翻日志。
         """
-        group = self._basic_config_group()
-        if group is None:
-            return
-
         changed = False
         if state is not None and state != self._ui_state:
-            group["backend_state"] = state
-            self._config["backend_state"] = state
-            self._ui_state = state
-            changed = True
-        if install_now is not None and bool(group.get("backend_install_now", False)) != install_now:
-            group["backend_install_now"] = install_now
-            self._config["backend_install_now"] = install_now
+            group = self._config_group_for("backend_state")
+            if group is not None:
+                group["backend_state"] = state
+                self._config["backend_state"] = state
+                self._ui_state = state
+                changed = True
+        if install_now is not None:
+            group = self._config_group_for("backend_install_now")
+            if group is not None and bool(group.get("backend_install_now", False)) != install_now:
+                group["backend_install_now"] = install_now
+                self._config["backend_install_now"] = install_now
+                changed = True
+        for key, value in (values or {}).items():
+            group = self._config_group_for(key)
+            if group is None or group.get(key) == value:
+                continue
+            group[key] = value
+            self._config[key] = value
             changed = True
         if not changed:
             return
@@ -301,8 +316,21 @@ class DeployManager:
                 logger.warning(f"[OverstatsDeploy] 回写插件配置失败: {e}")
 
     async def _sync_ui_state(self, *, keep_failure: bool = False) -> None:
-        """把当前后端状态回显到配置页的「后端状态」字段。"""
-        await self._write_back_config(state=self._ui_state_for_runtime(keep_failure=keep_failure))
+        """把当前后端状态与自动推出的赛季/年份回显到配置页。"""
+        await self._write_back_config(
+            state=self._ui_state_for_runtime(keep_failure=keep_failure),
+            values=self._auto_follow_values(),
+        )
+
+    def _auto_follow_values(self) -> dict[str, object]:
+        """按「自动跟随」开关算出配置页该显示的赛季与赛事年份。
+
+        开关关闭时返回配置里现有的值（等于不回写）；资源还没下载好时同样原样返回。
+        """
+        return {
+            "dashen_current_season": config_writer.resolve_effective_season(self._backend_dir, self._config),
+            "dashen_dts": config_writer.resolve_effective_dts(self._backend_dir, self._config),
+        }
 
     def resolve_base_url(self) -> str:
         """根据部署模式返回插件应使用的 base_url。

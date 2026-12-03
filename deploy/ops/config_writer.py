@@ -9,7 +9,9 @@ Overstats 的 config/config.py 是纯 Python 文件，loader.py 仅对 host/port
 """
 from __future__ import annotations
 
+import json
 import logging
+import re
 from pathlib import Path
 
 logger = logging.getLogger("astrbot")
@@ -332,6 +334,95 @@ def _format_accounts(accounts: list[dict] | None) -> str:
     return "\n".join(lines)
 
 
+def _as_bool(value: object, default: bool = False) -> bool:
+    """容错解析 bool（配置文件可能被手改成 "true"/"false"）。"""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return value.strip().lower() in ("1", "true", "yes", "on")
+    if value is None:
+        return default
+    return bool(value)
+
+
+def _season_entries(backend_dir: str | Path) -> dict[int, dict]:
+    """汇总后端 query_tool 资源里的赛季条目：{赛季号: 条目}。
+
+    来源是 `res/query_tool.json`（Git 管理）与 `res/query_tool.runtime.json`
+    （运行时从网易远程拉取的缓存）。两处可能不同步，运行时缓存里的条目覆盖静态的。
+    """
+    entries: dict[int, dict] = {}
+    for name in ("res/query_tool.json", "res/query_tool.runtime.json"):
+        path = Path(backend_dir) / name
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(data, dict):
+            continue
+        for key, value in (data.get("seasonList") or {}).items():
+            try:
+                season = int(str(key))
+            except (TypeError, ValueError):
+                continue
+            if season > 0:
+                entries[season] = value if isinstance(value, dict) else {}
+    return entries
+
+
+def resolve_latest_season(backend_dir: str | Path) -> int | None:
+    """解析最新的赛季编号。
+
+    先看 `seasonList` 的键，再看 `AIEvaluateConfig[].seasonIdList`（两个字段都出现新赛季
+    的情况都有），取最大值；读不到时返回 None，由调用方回退。
+    """
+    season_ids = set(_season_entries(backend_dir))
+
+    for name in ("res/query_tool.json", "res/query_tool.runtime.json"):
+        path = Path(backend_dir) / name
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(data, dict):
+            continue
+        for item in data.get("AIEvaluateConfig") or []:
+            if not isinstance(item, dict):
+                continue
+            for raw in item.get("seasonIdList") or []:
+                try:
+                    season = int(str(raw))
+                except (TypeError, ValueError):
+                    continue
+                if season > 0:
+                    season_ids.add(season)
+
+    return max(season_ids) if season_ids else None
+
+
+def resolve_latest_season_year(backend_dir: str | Path) -> int | None:
+    """从最新赛季的条目里推出「赛事年份」（DTS）。
+
+    赛季条目的 `desc` 形如 `Y2026S1`，`startTime` 形如 `2026.4.15`，两条路取一条：
+    先认 `desc` 里的四位年份，没有就取 `startTime` 的年份。都取不到返回 None。
+    """
+    entries = _season_entries(backend_dir)
+    if not entries:
+        return None
+
+    latest = entries[max(entries)]
+    desc = str(latest.get("desc") or "")
+    match = re.search(r"Y(\d{4})", desc, flags=re.IGNORECASE)
+    if match:
+        return int(match.group(1))
+
+    start = str(latest.get("startTime") or "")
+    match = re.search(r"(\d{4})", start)
+    if match:
+        return int(match.group(1))
+    return None
+
+
 def generate_config(config: dict) -> str:
     """根据 AstrBot 配置生成完整的 config.py 文件内容。
 
@@ -396,6 +487,45 @@ def generate_config(config: dict) -> str:
     )
 
 
+def resolve_effective_dts(backend_dir: str | Path, config: dict) -> int:
+    """按开关决定写进后端的赛事年份（DTS）。
+
+    开：用最新赛季条目推出的年份；推不出来就沿用配置值。
+    关：直接用配置值，不做任何推断。
+    """
+    local = int(config.get("dashen_dts", 2026) or 2026)
+    if not _as_bool(config.get("dashen_season_auto", True), True):
+        return local
+
+    inferred = resolve_latest_season_year(backend_dir)
+    if inferred is None:
+        logger.info("[OverstatsDeploy] 未推出赛季年份，沿用配置里的赛事年份 %s", local)
+        return local
+    if inferred != local:
+        logger.info(f"[OverstatsDeploy] 自动跟随赛事年份: {local} → {inferred}")
+    return inferred
+
+
+def resolve_effective_season(backend_dir: str | Path, config: dict) -> int:
+    """按「自动跟随最新赛季」开关决定写进后端的赛季号。
+
+    开：读后端仓库自带的 query_tool 资源，取配置值与资源里的较大值（只会往上调，
+    不会把用户手填的更大值降下来）；读不到资源时沿用配置值。
+    关：直接用配置值，不做任何推断。
+    """
+    local = int(config.get("dashen_current_season", 24) or 24)
+    if not _as_bool(config.get("dashen_season_auto", True), True):
+        return local
+
+    latest = resolve_latest_season(backend_dir)
+    if latest is None:
+        logger.info("[OverstatsDeploy] 未读到后端的 query_tool 赛季信息，沿用配置里的赛季 %s", local)
+        return local
+    if latest > local:
+        logger.info(f"[OverstatsDeploy] 自动跟随最新赛季: {local} → {latest}")
+    return max(local, latest)
+
+
 def write_config(backend_dir: str | Path, config: dict) -> tuple[bool, str]:
     """生成并写入 config/config.py 到后端目录。
 
@@ -410,9 +540,13 @@ def write_config(backend_dir: str | Path, config: dict) -> tuple[bool, str]:
     config_dir = backend / "config"
     config_file = config_dir / "config.py"
 
+    effective = dict(config)
+    effective["dashen_current_season"] = resolve_effective_season(backend_dir, effective)
+    effective["dashen_dts"] = resolve_effective_dts(backend_dir, effective)
+
     try:
         config_dir.mkdir(parents=True, exist_ok=True)
-        content = generate_config(config)
+        content = generate_config(effective)
         config_file.write_text(content, encoding="utf-8")
         # 校验生成的文件语法是否合法
         import py_compile
