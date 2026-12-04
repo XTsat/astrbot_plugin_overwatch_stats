@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## v3.2.1 (2026-12-04)
+
+> 扫码登录修复与状态文案对齐：扫完能稳定换到 role_id / token，聊天只回结论。
+
 ### 修复
 
 - **`/ow 扫码` 扫完没反应、或提示「没能识别到 role_id」**：扫码状态轮询和换登录态原本在页面里用 `fetch` 调 `q.reg.163.com`，被跨域拦住（`Failed to fetch`）；换登录态又走了不会把 cookie 写回浏览器的请求通道，登录态始终没建立。现在扫码接口改走页面 JSONP（绕开跨域、cookie 落进浏览器），并按站点顺序补上 `qrcodeauth`；role_id 与 token 改用 `inf.ds.163.com` 的 `web/base/login` / `getRoleBindingListByAppKey` / `getReportToken`，签名是 `sha1(body+csrf)`
