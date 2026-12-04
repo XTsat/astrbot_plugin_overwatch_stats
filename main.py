@@ -2680,7 +2680,6 @@ class OverstatsPlugin(Star):
             return self._full_adapt_map
         table = [
             (['ow 帮助'], self.ow_help),
-            (['ow 全部'], self.show_all_commands),
             (['ow 速查'], self.quick_guide_command),
             (['ow 绑定'], self.dashen_bind),
             (['ow 账号'], self.dashen_account),
@@ -3332,7 +3331,7 @@ class OverstatsPlugin(Star):
             AstrBot 的全局 t2i（`t2i` + `t2i_word_threshold`）会把超过阈值的纯文本
             回复整段渲染成图片；图片里的 `<qqbot-cmd-input>` 只会原样显示成标签
             （还带 urlencode 出来的 `%E7%BB%91%E5%AE%9A`），QQ 客户端不会把它变成
-            可点按钮——帮助、速查、全部清单这类长回复因此全军覆没。
+            可点按钮——帮助、速查这类长回复因此全军覆没。
 
             这里在落图前把这类回复的 t2i 关掉，让它继续以 markdown 消息发出，
             指令标签才能被 QQ 渲染成按钮。其他平台在 `format_text` 阶段已把标签
@@ -3645,26 +3644,6 @@ class OverstatsPlugin(Star):
         quick_guide = self._get_quick_guide(event)
         yield event.plain_result(quick_guide)
 
-    @ow_root.command('全部')
-    async def show_all_commands(self, event: AstrMessageEvent):
-        """展示完整指令清单（/ow 指令集）"""
-        text = f"""📋 **【{_PLUGIN_DISPLAY_NAME} · 完整指令清单】**（统一以 ow 开头，不带别称，避免与其它插件撞车）
-
-🔹 **基础：** /ow 帮助 · /ow 全部 · /ow 速查 · /ow 绑定 [战网ID] · /ow 扫码（扫码取凭据）· /ow 安装浏览器（首次使用）· /ow 取图
-🔹 **战绩总结：** /ow 今日 · /ow 昨日 · /ow 本周 · /ow 赛季 [战网ID] [赛季号]（约 1-2 分钟，需对方在「大神账号」里有 token）
-🔹 **对局与玩家：** /ow 数据 [战网ID/模式] · /ow 对局 [战网ID] · /ow 单局 [序号] [简]（别名 /ow 本局） · /ow 同玩 ID1 ID2 · /ow 段位
-🔹 **强度与图表：** /ow 快速强度 · /ow 竞技强度 · /ow 快速云图 · /ow 竞技云图 · /ow 地图云图 · /ow 分布
-🔹 **排行榜：** /ow 省榜 省份 位置 · /ow 绝活榜 省份 英雄
-🔹 **英雄资料：** /ow 百科 英雄名 [问题] · /ow 威能 英雄名 · /ow 英雄 英雄名 · /ow 对比 玩家1 玩家2 · /ow 猜猜
-🔹 **资讯：** /ow 商店 · /ow 赛事 · /ow 活动 · /ow 更新 latest/small/big
-🔹 **大盘数据：** /ow 选禁榜 [快速|竞技] [段位]
-🔹 **群配置（群主/管理员）：** /ow 群 配置 · /ow 群 适配开 [昵称] · /ow 群 适配精确 · /ow 群 适配关
-🔹 **管理员：** /ow 管理 帮助（部署、运维、维护、封禁全部入口）
-"""
-
-        yield event.plain_result(self._format_markdown_by_platform(event, text))
-
-
     @filter.permission_type(filter.PermissionType.ADMIN)
     @ow_admin.command('测试多图')
     async def multi_image_test(self, event: AstrMessageEvent):
@@ -3742,27 +3721,46 @@ class OverstatsPlugin(Star):
     @ow_root.command('帮助')
     async def ow_help(self, event: AstrMessageEvent):
         """显示本插件的分类指令导航（帮助），列出所有常用指令入口。"""
-        help_text = f"""📌 {_PLUGIN_DISPLAY_NAME} · 帮助（所有指令都以 ow 开头）
+        help_text = f"""📌 {_PLUGIN_DISPLAY_NAME} · 帮助（所有指令都以 ow 开头；多数可再带一个「战网ID」查别人，不用重新绑定）
 
-🔗 ➤ <qqbot-cmd-input text="ow 绑定 " show="绑定" reference="false" />示例：ow 绑定 Player#12345
-📷 ➤ <qqbot-cmd-input text="ow 扫码 " show="扫码" reference="false" />扫码取大神凭据：出二维码，扫完直接把 role_id + token 给你（查赛季总结用）
-🌐 ➤ <qqbot-cmd-input text="ow 安装浏览器 " show="安装浏览器" reference="false" />首次使用可装一套自己的浏览器（约 750 MB；扫码会先复用现成的）➤ <qqbot-cmd-input text="ow 浏览器状态 " show="浏览器状态" reference="false" />看装没装
-📋 ➤ <qqbot-cmd-input text="ow 今日 " show="今日" reference="false" /> ➤ <qqbot-cmd-input text="ow 昨日 " show="昨日" reference="false" /> ➤ <qqbot-cmd-input text="ow 本周 " show="本周" reference="false" /> ➤ <qqbot-cmd-input text="ow 赛季 " show="赛季" reference="false" />可选赛季号（约 1-2 分钟，需你的账号在「大神账号」里配过 token）
-📊 ➤ <qqbot-cmd-input text="ow 数据 " show="数据" reference="false" /> ➤ <qqbot-cmd-input text="ow 对局 " show="对局" reference="false" />可选英雄名/序号 ➤ <qqbot-cmd-input text="ow 单局 " show="单局" reference="false" />数字 可选英雄名 锐评开/锐评关/全员关/简（也可写成 ow 本局）
-📈 ➤ <qqbot-cmd-input text="ow 快速强度 " show="快速强度" reference="false" />可选对局数 ➤ <qqbot-cmd-input text="ow 竞技强度 " show="竞技强度" reference="false" />可选对局数 ➤ <qqbot-cmd-input text="ow 分布 " show="分布" reference="false" />可选 快速/竞技 段位
-🗺️ ➤ <qqbot-cmd-input text="ow 快速云图 " show="快速云图" reference="false" /> ➤ <qqbot-cmd-input text="ow 竞技云图 " show="竞技云图" reference="false" /> ➤ <qqbot-cmd-input text="ow 地图云图 " show="地图云图" reference="false" /> ➤ <qqbot-cmd-input text="ow 段位 " show="段位" reference="false" />
-🏆 ➤ <qqbot-cmd-input text="ow 省榜 " show="省榜" reference="false" />省份 位置 ➤ <qqbot-cmd-input text="ow 绝活榜 " show="绝活榜" reference="false" />省份 英雄 开放
-⚔️ ➤ <qqbot-cmd-input text="ow 百科 " show="百科" reference="false" />英雄名 可选问题 ➤ <qqbot-cmd-input text="ow 威能 " show="威能" reference="false" />英雄名 ➤ <qqbot-cmd-input text="ow 英雄 " show="英雄" reference="false" />英雄名 快速/竞技 段位
-📚 ➤ <qqbot-cmd-input text="ow 对比 " show="对比" reference="false" />玩家1 玩家2 可选英雄/模式/赛季 ➤ <qqbot-cmd-input text="ow 猜猜 " show="猜猜" reference="false" />可选题型
-🌍 ➤ <qqbot-cmd-input text="ow 同玩 " show="同玩" reference="false" />ID1 ID2 ➤ <qqbot-cmd-input text="ow 商店 " show="商店" reference="false" /> ➤ <qqbot-cmd-input text="ow 赛事 " show="赛事" reference="false" />
-🌐 ➤ <qqbot-cmd-input text="ow 选禁榜 " show="选禁榜" reference="false" />可选 快速/竞技 段位
-📰 ➤ <qqbot-cmd-input text="ow 活动 " show="活动" reference="false" /> ➤ <qqbot-cmd-input text="ow 更新 " show="更新" reference="false" />latest/small/big
-🎁 ➤ 段位关键词：青铜/白银/黄金/白金/钻石/大师/宗师/英杰
-💡 大部分指令都可以带 战网id 参数，查询对应的数据，无需重新绑定
-💡 今日/昨日/本周/赛季/对局/单局 统计的是时间范围内的全部模式，不能按 快速/竞技 筛；要分模式用 强度/分布/选禁榜/数据
-💡 只发 <qqbot-cmd-input text="ow" show="ow" reference="false" /> 会执行「基础 → 裸 ow 默认指令」里配置的那条指令（默认 帮助）
-💡 发送 <qqbot-cmd-input text="ow 全部 " show="全部" reference="false" /> 可查看完整指令清单，<qqbot-cmd-input text="ow 管理 帮助 " show="管理帮助" reference="false" /> 可查看管理员指令。
-"""
+【绑定与登录】
+🔗 <qqbot-cmd-input text="ow 绑定 " show="绑定" reference="false" /> 战网ID，例：ow 绑定 昵称#12345（可绑多个）
+👤 <qqbot-cmd-input text="ow 账号 " show="账号" reference="false" /> 列出 / 切换 / 删除：ow 账号 2 · ow 账号 删 2
+📷 <qqbot-cmd-input text="ow 扫码 " show="扫码" reference="false" /> 出二维码，扫完自动写入大神账号（查赛季用）
+🌐 <qqbot-cmd-input text="ow 安装浏览器 " show="安装浏览器" reference="false" /> · <qqbot-cmd-input text="ow 浏览器状态 " show="浏览器状态" reference="false" /> 首次扫码用，约 750MB（有现成的会先复用）
+
+【战绩总结】（时间范围内全部模式合计）
+📋 <qqbot-cmd-input text="ow 今日 " show="今日" reference="false" /> <qqbot-cmd-input text="ow 昨日 " show="昨日" reference="false" /> <qqbot-cmd-input text="ow 本周 " show="本周" reference="false" /> <qqbot-cmd-input text="ow 赛季 " show="赛季" reference="false" /> 赛季可带赛季号，约 1-2 分钟
+
+【玩家与对局】
+📊 <qqbot-cmd-input text="ow 数据 " show="数据" reference="false" /> 可选 快速/竞技 · <qqbot-cmd-input text="ow 对局 " show="对局" reference="false" /> 可选序号、英雄 · <qqbot-cmd-input text="ow 单局 " show="单局" reference="false" /> 序号 可选英雄名 锐评开/锐评关/全员关/简（也可写 ow 本局）
+🏅 <qqbot-cmd-input text="ow 段位 " show="段位" reference="false" /> 可选起始赛季、结束赛季
+
+【强度与图表】
+💪 <qqbot-cmd-input text="ow 快速强度 " show="快速强度" reference="false" /> <qqbot-cmd-input text="ow 竞技强度 " show="竞技强度" reference="false" /> 可选对局数 3-12
+☁️ <qqbot-cmd-input text="ow 快速云图 " show="快速云图" reference="false" /> <qqbot-cmd-input text="ow 竞技云图 " show="竞技云图" reference="false" /> 可选赛季 · <qqbot-cmd-input text="ow 地图云图 " show="地图云图" reference="false" /> 可选战网ID
+📈 <qqbot-cmd-input text="ow 分布 " show="分布" reference="false" /> 可选 快速/竞技 段位
+
+【英雄】
+⚔️ <qqbot-cmd-input text="ow 百科 " show="百科" reference="false" /> 英雄名 可选问题 · <qqbot-cmd-input text="ow 威能 " show="威能" reference="false" /> 英雄名 · <qqbot-cmd-input text="ow 英雄 " show="英雄" reference="false" /> 英雄名 快速/竞技 段位
+
+【对比与同玩】
+🤝 <qqbot-cmd-input text="ow 同玩 " show="同玩" reference="false" /> 战网A 战网B 开黑胜率
+📚 <qqbot-cmd-input text="ow 对比 " show="对比" reference="false" /> 战网A 战网B 可选英雄、模式、赛季
+
+【天梯榜单】
+🏆 <qqbot-cmd-input text="ow 省榜 " show="省榜" reference="false" /> 省份 tank/dps/healer/open · <qqbot-cmd-input text="ow 绝活榜 " show="绝活榜" reference="false" /> 省份 英雄名 可选 开放
+🚫 <qqbot-cmd-input text="ow 选禁榜 " show="选禁榜" reference="false" /> 可选 快速/竞技 段位
+
+【资讯与娱乐】
+🛍️ <qqbot-cmd-input text="ow 商店 " show="商店" reference="false" /> <qqbot-cmd-input text="ow 赛事 " show="赛事" reference="false" /> <qqbot-cmd-input text="ow 活动 " show="活动" reference="false" /> · 📰 <qqbot-cmd-input text="ow 更新 " show="更新" reference="false" /> latest/small/big · 🎲 <qqbot-cmd-input text="ow 猜猜 " show="猜猜" reference="false" /> 可选题型
+
+【群与自助】
+⚙️ <qqbot-cmd-input text="ow 群 配置 " show="群 配置" reference="false" /> / 适配开 [昵称] / 适配精确 / 适配关（群主或群管理员）
+🖼️ <qqbot-cmd-input text="ow 取图 " show="取图" reference="false" /> 补发 24 小时内因超时没送达的图
+🛠️ <qqbot-cmd-input text="ow 管理 帮助 " show="管理帮助" reference="false" /> 管理员入口：部署 / 运维 / 维护 / 封禁
+
+💡 段位参数写：青铜 / 白银 / 黄金 / 白金 / 钻石 / 大师 / 宗师 / 英杰"""
 
         yield event.plain_result(self._format_markdown_by_platform(event, help_text))
 
