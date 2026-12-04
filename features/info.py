@@ -1,5 +1,4 @@
 """资讯 / 活动 / 商店 / 排行 / 地图 类指令逻辑。"""
-from astrbot.api import logger
 from astrbot.api.event import AstrMessageEvent
 
 

@@ -16,11 +16,9 @@
 from __future__ import annotations
 
 import asyncio
-from astrbot.api import logger
 import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional
 
 
 @dataclass

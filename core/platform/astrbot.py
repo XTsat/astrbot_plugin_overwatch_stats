@@ -15,8 +15,6 @@ import astrbot.api.message_components as Comp
 from astrbot.api import logger
 from astrbot.api.all import MessageChain
 
-from .port import PlatformPort
-
 _TAG_INPUT = re.compile(
     r'<qqbot-cmd-input\s+text="([^"]+)"\s+show="([^"]+)"\s+reference="false"\s*/>'
 )

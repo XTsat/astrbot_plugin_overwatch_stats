@@ -1,6 +1,5 @@
 """群组配置 / 全量消息适配 类指令逻辑。"""
 import asyncio
-from astrbot.api import logger
 from astrbot.api.event import AstrMessageEvent
 
 

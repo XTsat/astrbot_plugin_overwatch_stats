@@ -232,7 +232,6 @@ class ProcessRunner:
             pid = self._process.pid
             self._append_log(f"[停止] 正在终止进程 PID={pid}")
 
-            killed = False
             try:
                 if sys.platform == "win32":
                     # Windows 下 terminate() 发送的信号无法被 Python 子进程优雅处理，
@@ -244,7 +243,6 @@ class ProcessRunner:
                         creationflags=_CREATIONFLAGS,
                     )
                     await asyncio.wait_for(kill_proc.communicate(), timeout=timeout)
-                    killed = True
                 else:
                     self._process.send_signal(signal.SIGTERM)
                     try:
@@ -252,7 +250,6 @@ class ProcessRunner:
                     except asyncio.TimeoutError:
                         self._process.send_signal(signal.SIGKILL)
                         await asyncio.wait_for(self._process.wait(), timeout=5.0)
-                    killed = True
             except Exception as e:
                 self._append_log(f"[停止异常] {e}")
                 # 最后兜底

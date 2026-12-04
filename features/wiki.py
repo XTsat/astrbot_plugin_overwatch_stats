@@ -1,5 +1,4 @@
 """英雄资料类指令逻辑：英雄对比。"""
-from astrbot.api import logger
 from astrbot.api.event import AstrMessageEvent
 
 

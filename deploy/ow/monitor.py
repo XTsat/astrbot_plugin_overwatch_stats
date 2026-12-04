@@ -14,12 +14,10 @@ Handler 到 logging 的 logger 上抓取 —— 上架规则要求日志只来�
 from __future__ import annotations
 
 import asyncio
-from astrbot.api import logger
 import sqlite3
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Optional
 
 # ── 指令分类映射（键是 /ow 指令集的完整指令名，见 main.py 的指令组定义）──
 CMD_CATEGORY_MAP: dict[str, str] = {
@@ -372,8 +370,6 @@ class MonitorCollector:
             conn = sqlite3.connect(str(self._db_path))
             conn.row_factory = sqlite3.Row
             rng, rng_params = _range_clause(start, end)
-            soft_list = list(SOFT_ERRORS)
-            soft_ph = ",".join("?" * len(soft_list))
             sql = f"""
                 SELECT error_code,
                        COUNT(*) AS cnt,

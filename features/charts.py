@@ -1,5 +1,4 @@
 """强度 / 云图 / 威能 / 英雄 Pick / 段位分布 类指令逻辑。"""
-from astrbot.api import logger
 from astrbot.api.event import AstrMessageEvent
 
 
