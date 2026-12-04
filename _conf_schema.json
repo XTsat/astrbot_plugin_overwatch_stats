@@ -348,8 +348,21 @@
   "高级": {
     "type": "object",
     "description": "高级",
-    "hint": "AI 锐评、白名单、代理等按需配置",
+    "hint": "AI 查询、AI 锐评、白名单、代理等按需配置",
     "items": {
+      "AI 自然语言查询": {
+        "type": "object",
+        "description": "AI 自然语言查询",
+        "hint": "让宿主大模型在聊天里直接调战绩查询（只读查询 + 绑定），用户不用记 /ow 指令",
+        "items": {
+          "ai_tools_enabled": {
+            "description": "启用 AI 自然语言查询",
+            "type": "bool",
+            "hint": "开（默认）：把只读战绩查询与战网绑定注册成大模型工具，用户用自然语言提问即可查询。关：不向大模型提供这些工具，仍可用 /ow 指令。改动后重载插件生效。",
+            "default": true
+          }
+        }
+      },
       "AI 锐评": {
         "type": "object",
         "description": "AI 锐评",

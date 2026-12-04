@@ -9,6 +9,7 @@ import json
 import threading
 import time
 import inspect
+from collections.abc import AsyncIterator, Callable
 from contextvars import ContextVar
 from datetime import datetime, timedelta, time as dt_time
 from pathlib import Path
@@ -197,6 +198,22 @@ def _validate_image_bytes(body: bytes) -> str:
     if len(body) > _IMAGE_MAX_BYTES:
         return f'图片超过 20MB 软限制，QQ 会降级为文件卡片'
     return ''
+
+
+def _llm_tool(name: str) -> Callable:
+    """AI 工具装饰器：新版用 filter.llm_tool，旧版没有该能力时退化为原函数。
+
+    docstring 仍是工具说明的唯一来源；这层包一层只做版本兼容，避免旧版 AstrBot
+    缺少 `filter.llm_tool` 时整个插件 import 失败。
+    """
+    decorator = getattr(filter, 'llm_tool', None)
+    if callable(decorator):
+        return decorator(name)
+
+    def _noop(awaitable: Callable) -> Callable:
+        return awaitable
+
+    return _noop
 
 
 def _is_valid_cached_image_file(path: str) -> bool:
@@ -3892,6 +3909,478 @@ class OverstatsPlugin(Star):
 """
         yield event.plain_result(self._format_markdown_by_platform(event, text))
 
+
+    # ==================== LLM 工具：AI 自然语言查询 ====================
+    # 设计原则：AI 是既有指令的第二入口，不另写一套取数/渲染/维护/限流逻辑。
+    # 每个工具只负责把自然语言参数翻译成既有 handler 的位置参数，再复用 handler 的
+    # 产出直接投递到当前会话；工具本身只回给模型一句结论，不把图片转 base64 塞上下文。
+    # 只开放只读查询与战网绑定；扫码登录、管理员运维、猜猜、群配置等一律不挂工具。
+    _AI_TOOL_TIMEOUTS = {
+        'ow_help': 30,
+        'ow_query_summary': 300,
+        'ow_query_player': 300,
+        'ow_query_strength': 180,
+        'ow_query_treemap': 180,
+        'ow_query_hero': 180,
+        'ow_query_meta': 180,
+        'ow_query_leaderboard': 180,
+        'ow_query_news': 180,
+        'ow_account_status': 30,
+        'ow_bind_account': 30,
+    }
+    _AI_RANK_MAP = {
+        'bronze': '青铜', 'silver': '白银', 'gold': '黄金', 'platinum': '白金',
+        'diamond': '钻石', 'master': '大师', 'grandmaster': '宗师', 'champion': '英杰',
+    }
+    _AI_ROLE_MAP = {
+        'tank': 'tank', '坦克': 'tank', '重装': 'tank',
+        'dps': 'dps', '输出': 'dps', '伤害': 'dps',
+        'healer': 'healer', '辅助': 'healer', '治疗': 'healer',
+        'open': 'open', '开放': 'open',
+    }
+
+    def _ai_enabled(self) -> bool:
+        return bool(self.config.get('ai_tools_enabled', True))
+
+    @staticmethod
+    def _ai_disabled_text() -> str:
+        return (
+            '⚠️ AI 自然语言查询未启用：请在插件配置「高级 → AI 自然语言查询」里打开'
+            '「启用 AI 自然语言查询」，或改用 /ow 指令。'
+        )
+
+    @staticmethod
+    def _ai_norm_mode(mode: str) -> str:
+        value = (mode or '').strip().lower()
+        if value in ('快速', 'quick'):
+            return '快速'
+        if value in ('竞技', 'competitive'):
+            return '竞技'
+        return ''
+
+    @classmethod
+    def _ai_norm_rank(cls, rank: str) -> str:
+        value = (rank or '').strip()
+        return cls._AI_RANK_MAP.get(value.lower(), value)
+
+    @classmethod
+    def _ai_norm_role(cls, role: str) -> str:
+        value = (role or '').strip().lower()
+        return cls._AI_ROLE_MAP.get(value, value)
+
+    @staticmethod
+    def _ai_result_has_image(result: object) -> bool:
+        chain = getattr(result, 'chain', None) or []
+        return any(isinstance(comp, Comp.Image) for comp in chain)
+
+    @staticmethod
+    def _ai_result_text(result: object) -> str:
+        chain = getattr(result, 'chain', None) or []
+        return ''.join(str(getattr(comp, 'text', '') or '') for comp in chain)
+
+    async def _ai_run_query(self, event: AstrMessageEvent, agen: AsyncIterator, label: str) -> str:
+        """把既有指令 handler 的产出直接发给用户，并回给模型一句可转述的结论。
+
+        图片结果走 event.send 投递到当前会话；文本结果（维护提示、未绑定、参数错误、
+        使用说明等）收集后交给模型转述，避免模型看不到错误原因只能凭空猜测。
+        """
+        if not self._ai_enabled():
+            return self._ai_disabled_text()
+        image_sent = False
+        text_chunks: list[str] = []
+        try:
+            async for result in agen:
+                if result is None:
+                    continue
+                text = self._ai_result_text(result)
+                if text:
+                    text_chunks.append(text)
+                if not self._ai_result_has_image(result):
+                    continue
+                try:
+                    await event.send(result)
+                    image_sent = True
+                except Exception as exc:
+                    logger.error(f'[astrbot_plugin_overwatch_stats] AI 查询发送图片失败（{label}）: {exc}')
+                    return f'❌ {label}结果发送失败：{exc}'
+        except Exception as exc:
+            logger.error(f'[astrbot_plugin_overwatch_stats] AI 查询执行失败（{label}）: {exc}')
+            return f'❌ {label}查询失败：{exc}'
+        if image_sent:
+            return f'✅ 已发送{label}结果图片。请用一两句话告知用户已发送，不要凭空编造图片里的数据。'
+        if text_chunks:
+            return '\n'.join(text_chunks[-3:])[:1500]
+        return f'✅ 已执行{label}查询。若用户没收到图片，可稍后重试或发 /ow 取图 补发。'
+
+    async def initialize(self) -> None:
+        """插件加载完成后配置 AI 工具：按开关启用，并放宽出图工具的默认 120s 超时。"""
+        try:
+            enabled = self._ai_enabled()
+            manager = (
+                self.context.get_llm_tool_manager()
+                if hasattr(self.context, 'get_llm_tool_manager')
+                else None
+            )
+            if manager is None:
+                return
+            for name, timeout in self._AI_TOOL_TIMEOUTS.items():
+                tool = manager.get_func(name)
+                if tool is None:
+                    continue
+                tool.execution_timeout = float(timeout)
+                tool.active = enabled
+            logger.info(
+                f'[astrbot_plugin_overwatch_stats] AI 自然语言查询已'
+                f'{"启用" if enabled else "关闭"}（{len(self._AI_TOOL_TIMEOUTS)} 个工具）'
+            )
+        except Exception as e:
+            logger.warning(f'[astrbot_plugin_overwatch_stats] 配置 AI 自然语言查询工具失败: {e}')
+
+    @staticmethod
+    def _ai_command_reference(topic: str = '') -> str:
+        text = (
+            '📖 守望先锋国服战绩查询 · AI 可用能力\n'
+            '查询类（结果直接发图片）：\n'
+            '• 战绩总结：今日 / 昨日 / 本周 / 赛季（赛季需要「基础 → 大神账号」里有该账号的凭据）\n'
+            '• 玩家：数据卡片、最近对局、单局详情、历史段位、同玩胜率、双人英雄对比\n'
+            '• 强度与云图：快速/竞技强度、快速/竞技英雄云图、地图云图\n'
+            '• 英雄：百科（可带问题）、威能、Pick 率走势\n'
+            '• 天梯：省榜、绝活榜、全服分布、选禁榜\n'
+            '• 资讯：商店、赛事、活动、更新日志\n'
+            '绑定：首次使用先绑定战网 ID（昵称#12345，严格区分大小写）；可换绑，不会删除记录。\n'
+            '说明：今日/昨日/本周/对局/单局不支持按快速/竞技筛选；扫码登录、管理员运维、猜猜等不开放给 AI。\n'
+            '用户也可以直接发 /ow 帮助 查看完整指令。'
+        )
+        topic = (topic or '').strip()
+        if topic and topic not in text:
+            text += f'\n（没有找到「{topic}」的专门说明，以上是全部 AI 可用能力。）'
+        return text
+
+    @_llm_tool('ow_help')
+    async def ai_ow_help(self, event: AstrMessageEvent, topic: str = '') -> str:
+        """查询本插件（守望先锋国服战绩查询）的指令用法与能力清单。
+
+【触发准则】用户问「你能查什么」「怎么查战绩」「指令怎么用」「怎么绑定」时调用；不带参数就返回完整清单。
+【负向禁令】不要用它查询实际战绩数据；要查战绩请调用对应的查询工具。
+
+Args:
+    topic (string): 可选，想看的具体主题，如 '绑定'、'赛季'、'单局'、'省榜'；留空返回全部。
+        """
+        if not self._ai_enabled():
+            return self._ai_disabled_text()
+        return self._ai_command_reference(topic)
+
+    @_llm_tool('ow_query_summary')
+    async def ai_ow_query_summary(
+        self, event: AstrMessageEvent, period: str = '今日', bnet_id: str = '', season: str = ''
+    ) -> str:
+        """查询某个战网账号在指定时间范围内的守望先锋战绩总结图（直接发图片到聊天）。
+
+【触发准则】用户说「今天打得怎么样」「昨天战绩」「本周战绩」「赛季总结」「今天赢了几把」等时间范围汇总时调用。
+【交互原则】用户没说战网 ID 时留空 bnet_id，工具会自动查说话人自己绑定的账号，不要反问。
+【负向禁令】不要用于单局详情（用 ow_query_player 的 单局）；今日/昨日/本周不支持按快速/竞技筛选。
+
+Args:
+    period (string): 时间范围，必须是 '今日'、'昨日'、'本周'、'赛季' 之一，默认 '今日'。
+    bnet_id (string): 战网 ID，形如 '昵称#12345'；留空查说话人自己绑定的账号。
+    season (string): 仅 period='赛季' 时使用，赛季号，如 '24'；留空为当前赛季。
+        """
+        if not self._ai_enabled():
+            return self._ai_disabled_text()
+        value = (period or '今日').strip()
+        bnet = (bnet_id or '').strip()
+        season_text = (season or '').strip()
+        if value == '今日':
+            return await self._ai_run_query(event, self.dashen_today(event, bnet), '今日战绩总结')
+        if value == '昨日':
+            return await self._ai_run_query(event, self.dashen_yesterday(event, bnet), '昨日战绩总结')
+        if value == '本周':
+            return await self._ai_run_query(event, self.dashen_week(event, bnet), '本周战绩总结')
+        if value == '赛季':
+            return await self._ai_run_query(
+                event, self.dashen_season_report(event, bnet, season_text), '赛季总结'
+            )
+        return '❌ period 只支持 今日 / 昨日 / 本周 / 赛季。'
+
+    @_llm_tool('ow_query_player')
+    async def ai_ow_query_player(
+        self, event: AstrMessageEvent, section: str = '数据', bnet_id: str = '',
+        mode: str = '', hero: str = '', index: str = '', player2: str = '', season: str = '',
+    ) -> str:
+        """查询玩家维度的守望先锋数据图：详情卡片、最近对局、单局详情、历史段位、同玩胜率、双人英雄对比（直接发图片）。
+
+【触发准则】用户问「查一下某人战绩」「这个人什么水平」「最近打了哪些局」「第 3 局详情」「和谁开黑胜率」「对比两个号」时调用。
+【交互原则】用户没说战网 ID 时留空 bnet_id，自动查说话人自己的绑定账号，不要反问。
+【负向禁令】对局与单局不支持按快速/竞技筛选；查赛季总结请用 ow_query_summary。
+
+Args:
+    section (string): 查询类型，必须是 '数据'、'对局'、'单局'、'段位'、'同玩'、'对比' 之一。
+    bnet_id (string): 玩家一战网 ID，形如 '昵称#12345'；留空查说话人自己。
+    mode (string): 模式，'快速' 或 '竞技'；仅 数据 / 对比 支持。
+    hero (string): 英雄名，如 '安娜'；用于 对局 的按英雄筛选、单局 定位或 对比。
+    index (string): 单局序号（1-20），如 '3'；仅 单局 使用，可配合 hero 定位英雄的第 N 局。
+    player2 (string): 玩家二战网 ID；同玩 与 对比 必填，对比时如果只给一个可用说话人补位。
+    season (string): 赛季号，如 '24'；仅 段位 / 对比 使用。
+        """
+        if not self._ai_enabled():
+            return self._ai_disabled_text()
+        value = (section or '数据').strip()
+        bnet = (bnet_id or '').strip()
+        mode_cn = self._ai_norm_mode(mode)
+        hero_name = (hero or '').strip()
+        index_text = (index or '').strip()
+        second = (player2 or '').strip()
+        season_text = (season or '').strip()
+        if value == '数据':
+            return await self._ai_run_query(event, self.dashen_profile(event, bnet, mode_cn), '玩家数据')
+        if value == '对局':
+            return await self._ai_run_query(
+                event, self.dashen_match(event, bnet, hero_name, index_text), '最近对局'
+            )
+        if value == '单局':
+            return await self._ai_run_query(
+                event, self.dashen_match_detail(event, index_text, bnet, hero_name), '单局详情'
+            )
+        if value == '段位':
+            return await self._ai_run_query(
+                event, self.dashen_rank_history(event, bnet, season_text), '历史段位'
+            )
+        if value == '同玩':
+            return await self._ai_run_query(
+                event, self.dashen_sameplay(event, bnet, second), '同玩战绩'
+            )
+        if value == '对比':
+            return await self._ai_run_query(
+                event, self.ow_hero_compare(event, bnet, second, hero_name, mode_cn, season_text), '英雄对比'
+            )
+        return '❌ section 只支持 数据 / 对局 / 单局 / 段位 / 同玩 / 对比。'
+
+    @_llm_tool('ow_query_strength')
+    async def ai_ow_query_strength(
+        self, event: AstrMessageEvent, mode: str = '竞技', bnet_id: str = '', matches: int = 0
+    ) -> str:
+        """评估某个战网账号在快速或竞技模式下的强度指数（直接发图片）。
+
+【触发准则】用户说「我强度多少」「快速强度」「竞技强度」「最近几局打得怎么样（强度）」时调用。
+【交互原则】没说战网 ID 就留空 bnet_id，自动查说话人自己绑定的账号。
+
+Args:
+    mode (string): '快速' 或 '竞技'，默认 '竞技'。
+    bnet_id (string): 战网 ID，形如 '昵称#12345'；留空查说话人自己。
+    matches (number): 参考对局数，3-12；不填按后端默认。
+        """
+        if not self._ai_enabled():
+            return self._ai_disabled_text()
+        bnet = (bnet_id or '').strip()
+        matches_text = str(matches).strip()
+        limit = matches_text if matches_text.isdigit() and int(matches_text) > 0 else ''
+        if (mode or '').strip().lower() in ('快速', 'quick'):
+            return await self._ai_run_query(event, self.quick_strength(event, bnet, limit), '快速强度')
+        return await self._ai_run_query(event, self.competitive_strength(event, bnet, limit), '竞技强度')
+
+    @_llm_tool('ow_query_treemap')
+    async def ai_ow_query_treemap(
+        self, event: AstrMessageEvent, view: str = '快速英雄', bnet_id: str = '', season: str = ''
+    ) -> str:
+        """查询快速/竞技模式的英雄使用率云图，或当前赛季的地图使用率云图（直接发图片）。
+
+【触发准则】用户说「英雄云图」「快速云图」「竞技云图」「地图云图」「哪个英雄玩得多」「哪张地图打得多」时调用。
+【交互原则】bnet_id 留空则查说话人自己绑定的账号。
+
+Args:
+    view (string): '快速英雄'、'竞技英雄' 或 '地图'，默认 '快速英雄'。
+    bnet_id (string): 战网 ID；留空查说话人自己。
+    season (string): 赛季号，如 '24'；仅英雄云图可用，留空为当前赛季。
+        """
+        if not self._ai_enabled():
+            return self._ai_disabled_text()
+        value = (view or '快速英雄').strip()
+        bnet = (bnet_id or '').strip()
+        season_text = (season or '').strip()
+        if value in ('快速英雄', '快速', '快速云图'):
+            return await self._ai_run_query(
+                event, self.quick_hero_treemap(event, bnet, season_text), '快速英雄云图'
+            )
+        if value in ('竞技英雄', '竞技', '竞技云图'):
+            return await self._ai_run_query(
+                event, self.competitive_hero_treemap(event, bnet, season_text), '竞技英雄云图'
+            )
+        if value in ('地图', '地图云图'):
+            return await self._ai_run_query(event, self.map_treemap(event, bnet, ''), '地图云图')
+        return '❌ view 只支持 快速英雄 / 竞技英雄 / 地图。'
+
+    @_llm_tool('ow_query_hero')
+    async def ai_ow_query_hero(
+        self, event: AstrMessageEvent, kind: str = '百科', hero: str = '',
+        question: str = '', mode: str = '', rank: str = '',
+    ) -> str:
+        """查询单个英雄的资料图：百科（可带问题）、威能数据、Pick 率走势（直接发图片）。
+
+【触发准则】用户问「安娜怎么玩」「某个英雄的威能」「这个英雄出场率/强度走势」时调用。
+
+Args:
+    kind (string): '百科'、'威能' 或 '走势'，默认 '百科'。
+    hero (string): 英雄名称，如 '安娜'。
+    question (string): 仅 百科 使用，可附加一个具体问题，如 '怎么对线'。
+    mode (string): '快速' 或 '竞技'，仅 走势 使用。
+    rank (string): 段位，如 '大师'，仅 走势 使用。
+        """
+        if not self._ai_enabled():
+            return self._ai_disabled_text()
+        value = (kind or '百科').strip()
+        hero_name = (hero or '').strip()
+        if value == '百科':
+            return await self._ai_run_query(
+                event, self.ow_hero_wiki(event, hero_name, (question or '').strip()), '英雄百科'
+            )
+        if value == '威能':
+            return await self._ai_run_query(event, self.ow_hero_perk(event, hero_name), '英雄威能')
+        if value in ('走势', 'Pick率', 'pick'):
+            return await self._ai_run_query(
+                event,
+                self.ow_hero_pick(event, hero_name, self._ai_norm_mode(mode), self._ai_norm_rank(rank)),
+                '英雄 Pick 率走势',
+            )
+        return '❌ kind 只支持 百科 / 威能 / 走势。'
+
+    @_llm_tool('ow_query_meta')
+    async def ai_ow_query_meta(
+        self, event: AstrMessageEvent, kind: str = '分布', mode: str = '', rank: str = ''
+    ) -> str:
+        """查询天梯大盘环境：全英雄分布概览，或本周选禁排行（直接发图片）。
+
+【触发准则】用户问「天梯环境怎么样」「现在什么英雄强势/被禁用」「选禁榜」「段位分布」时调用。
+
+Args:
+    kind (string): '分布' 或 '选禁榜'，默认 '分布'。
+    mode (string): '快速' 或 '竞技'，默认竞技。
+    rank (string): 段位，如 '大师'；不填为全部段位。
+        """
+        if not self._ai_enabled():
+            return self._ai_disabled_text()
+        value = (kind or '分布').strip()
+        mode_cn = self._ai_norm_mode(mode)
+        rank_cn = self._ai_norm_rank(rank)
+        if value == '分布':
+            return await self._ai_run_query(
+                event, self.get_rank_distribution(event, mode_cn, rank_cn), '天梯环境分布'
+            )
+        if value in ('选禁榜', 'banpick', '选禁用'):
+            return await self._ai_run_query(
+                event, self.ban_pick_stats(event, mode_cn, rank_cn), '选禁榜'
+            )
+        return '❌ kind 只支持 分布 / 选禁榜。'
+
+    @_llm_tool('ow_query_leaderboard')
+    async def ai_ow_query_leaderboard(
+        self, event: AstrMessageEvent, kind: str = '省榜', province: str = '',
+        role: str = '', hero: str = '', open_queue: bool = False,
+    ) -> str:
+        """查询大神天梯省榜，或某个英雄的专精绝活榜（直接发图片）。
+
+【触发准则】用户问「省榜」「北京坦克榜」「某英雄的绝活榜/专精榜」时调用。
+
+Args:
+    kind (string): '省榜' 或 '绝活榜'，默认 '省榜'。
+    province (string): 省份名称，如 '北京'。
+    role (string): 仅 省榜 使用，职责位置：'tank'、'dps'、'healer' 或 'open'。
+    hero (string): 仅 绝活榜 使用，英雄名称，如 '猎空'。
+    open_queue (boolean): 仅 绝活榜 使用，true 为开放队列，默认 false（预设）。
+        """
+        if not self._ai_enabled():
+            return self._ai_disabled_text()
+        value = (kind or '省榜').strip()
+        province_text = (province or '').strip()
+        if value == '省榜':
+            return await self._ai_run_query(
+                event,
+                self.ow_rank_leaderboard(event, province_text, self._ai_norm_role(role)),
+                '天梯省榜',
+            )
+        if value == '绝活榜':
+            return await self._ai_run_query(
+                event,
+                self.ow_hero_leaderboard(
+                    event, province_text, (hero or '').strip(), '开放' if open_queue else ''
+                ),
+                '英雄绝活榜',
+            )
+        return '❌ kind 只支持 省榜 / 绝活榜。'
+
+    @_llm_tool('ow_query_news')
+    async def ai_ow_query_news(
+        self, event: AstrMessageEvent, kind: str = '商店', patch_kind: str = ''
+    ) -> str:
+        """查询游戏资讯：今日商店、职业赛事、版本活动公告、外服更新日志（直接发图片）。
+
+【触发准则】用户问「今天商店刷了什么」「最近有什么比赛」「活动公告」「更新/补丁内容」时调用。
+
+Args:
+    kind (string): '商店'、'赛事'、'活动' 或 '更新'，默认 '商店'。
+    patch_kind (string): 仅 更新 使用，'latest'（最新）、'small'（小补丁）、'big'（大补丁）；默认 latest。
+        """
+        if not self._ai_enabled():
+            return self._ai_disabled_text()
+        value = (kind or '商店').strip()
+        if value == '商店':
+            return await self._ai_run_query(event, self.ow_shop(event), '今日商店')
+        if value == '赛事':
+            return await self._ai_run_query(event, self.ow_esports(event), '赛事赛程')
+        if value == '活动':
+            return await self._ai_run_query(event, self.ow_activities(event), '版本活动')
+        if value == '更新':
+            patch = (patch_kind or 'latest').strip()
+            if patch not in ('latest', 'small', 'big'):
+                patch = 'latest'
+            return await self._ai_run_query(event, self.ow_patch_notes(event, patch), '外服更新日志')
+        return '❌ kind 只支持 商店 / 赛事 / 活动 / 更新。'
+
+    @_llm_tool('ow_account_status')
+    async def ai_ow_account_status(self, event: AstrMessageEvent) -> str:
+        """查看当前用户绑定的战网账号（纯文本，不发图）。
+
+【触发准则】用户问「我绑了哪个号」「当前是哪个战网」「我绑定了吗」时调用。只读，不会改绑定。
+        """
+        if not self._ai_enabled():
+            return self._ai_disabled_text()
+        bound = await self._get_user_bind_id(str(event.get_sender_id()))
+        if bound:
+            return f'当前绑定的战网账号是【{bound}】。可以直接让我查这个号的战绩。'
+        return '当前还没有绑定战网账号。要查战绩请先绑定，例如「绑定 玩家#12345」。'
+
+    @_llm_tool('ow_bind_account')
+    async def ai_ow_bind_account(
+        self, event: AstrMessageEvent, bnet_id: str, confirm: bool = False
+    ) -> str:
+        """绑定或更换当前用户的战网账号（二次确认；不会解绑、删号，也不碰大神凭据）。
+
+【触发准则】用户说「绑定 昵称#12345」「帮我绑这个号」「我换号了」时调用。
+【交互原则】第一次调用只返回确认提示，**不会**写库；用户明确同意后，再调用一次并传 confirm=true。
+【负向禁令】不要代为提交 token、不要发起扫码登录；解绑/删号不开放。
+
+Args:
+    bnet_id (string): 战网 ID，形如 '昵称#12345'，严格区分大小写（全角 ＃ 会自动转半角）。
+    confirm (boolean): 用户明确同意后才传 true；否则保持 false。
+        """
+        if not self._ai_enabled():
+            return self._ai_disabled_text()
+        target = (bnet_id or '').strip().lstrip('@')
+        if not target or ('#' not in target and '＃' not in target):
+            return '❌ 战网 ID 格式不对，应为「昵称#数字」，例如 玩家#12345（严格区分大小写）。'
+        if not confirm:
+            current = await self._get_user_bind_id(str(event.get_sender_id()))
+            now = f'当前为【{current}】' if current else '当前未绑定'
+            return (
+                f'⚠️ 准备把当前战网账号设为【{target}】（{now}）。'
+                '这一步只新增或更换绑定，不会删除其它账号、不会动大神凭据。'
+                '请先向用户确认；用户明确同意后，再调用一次并把 confirm 设为 true。'
+            )
+        chunks: list[str] = []
+        async for result in features_binding.dashen_bind(self, event, target):
+            text = self._ai_result_text(result)
+            if text:
+                chunks.append(text)
+        return '\n'.join(chunks) or '✅ 已更新绑定。'
 
     def _report_monitor_error(self, message: str, command: str = '', exc: BaseException | None = None) -> None:
         """把插件自身的一次错误写入监控（error_log + SSE 推送）。
