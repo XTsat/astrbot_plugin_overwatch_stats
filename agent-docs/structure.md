@@ -86,7 +86,7 @@ astrbot_plugin_overwatch_stats/
 ├── deploy/                  # 一键部署子系统（独立于 main.py）
 │   ├── ops/                 #   venv、git、进程、卸载、配置写入、部署总控
 │   └── ow/                  #   数据监控、后端指标、时区与球场数据
-├── pages/dashboard/         # WebUI 仪表盘（index.html / app.js / style.css；pages/ 是 views/ 的旧兼容别名）
+├── views/dashboard/         # 唯一的 WebUI 页面：总览 + 战网绑定两个 tab（index.html / app.js / style.css）
 ├── _conf_schema.json        # WebUI 配置 Schema
 ├── metadata.yaml            # 插件元数据（版本号唯一来源）
 ├── CHANGELOG.md
@@ -100,7 +100,7 @@ astrbot_plugin_overwatch_stats/
 
 与模板标准形态的差异：
 
-- **没有 `views/`、没有 `.astrbot-plugin/i18n/`、没有 `requirements.txt`**：视图在旧别名 `pages/` 下，文案直接写在代码里，依赖由 AstrBot 宿主提供。
+- **只有一个 WebUI 页面**：`views/dashboard/`（「守望先锋数据查询」）里用 `.nav-tab` + `.page` 做 tab 切换，新功能加成 tab、复用同一套 `app.js` / `style.css` 与 bridge，不要为每个功能另开页面目录。**不要再新建 `pages/`**——宿主发现页面时 `views/` 优先且只看一个根目录，两个目录同时存在时 `pages/` 下的页面会静默不显示。没有 `.astrbot-plugin/i18n/`（页面标题走 `metadata.yaml` 的 `views` 声明），也没有 `requirements.txt`（依赖由 AstrBot 宿主提供）。
 - **多了 `features/` 与 `deploy/` 两层**：模板的 `core / utils / domain` 是通用三层，本项目把「指令 handler」独立成 `features/`，把部署子系统独立成 `deploy/`，二者都不属于 `core`。
 - **导入方向**：`main.py → features / core`；`core.service → core.domain`、`core.platform`；`core.domain` 不依赖任何内部模块；`deploy/*` 不 import `main`。
 - **跨包导入必须双分支**（相对导入 + 顶层兜底），见 [`../AGENTS.md`](../AGENTS.md) 第 10 节。

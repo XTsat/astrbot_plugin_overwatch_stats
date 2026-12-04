@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Overstats 监控面板</title>
+  <title>守望先锋数据查询</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;600&family=Inter:wght@400;500&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./style.css?v=10" />
+  <link rel="stylesheet" href="./style.css?v=11" />
 </head>
 <body>
   <!-- 顶部导航 -->
@@ -19,6 +19,7 @@
     </div>
     <div class="nav-center">
       <button class="nav-tab active" data-page="dashboard">总览</button>
+      <button class="nav-tab" data-page="bindings">战网绑定</button>
     </div>
     <div class="nav-right">
       <span class="nav-uptime" id="nav-uptime">--</span>
@@ -150,12 +151,86 @@
     </section>
 
     </div><!-- /#page-dashboard -->
+    <!-- ═══════════ 页面二：战网绑定 ═══════════ -->
+    <div class="page" id="page-bindings">
+
+    <section class="section" id="section-bindings">
+      <h2 class="section-title">战网绑定 <span class="section-overline">账号</span></h2>
+
+      <div class="metrics-grid" id="bind-metrics">
+        <div class="feature-card metric-card">
+          <span class="metric-label">已绑定用户</span>
+          <span class="metric-value" id="m-bind-total">--</span>
+        </div>
+        <div class="feature-card metric-card">
+          <span class="metric-label">有绑定群的</span>
+          <span class="metric-value" id="m-bind-group">--</span>
+        </div>
+        <div class="feature-card metric-card">
+          <span class="metric-label">涉及群数</span>
+          <span class="metric-value" id="m-bind-groups">--</span>
+        </div>
+        <div class="feature-card metric-card">
+          <span class="metric-label">今日新增</span>
+          <span class="metric-value" id="m-bind-today">--</span>
+        </div>
+      </div>
+
+      <div class="cmd-controls">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;flex:1">
+          <input class="text-input" id="bind-search" type="search" placeholder="搜索 战网ID / 昵称 / 用户SID / 群号" style="width:300px;max-width:100%" />
+          <select class="text-input" id="bind-group-filter" title="按群筛选">
+            <option value="">全部群</option>
+          </select>
+          <select class="text-input" id="bind-page-size" title="每页条数">
+            <option value="20">每页 20</option>
+            <option value="50" selected>每页 50</option>
+            <option value="100">每页 100</option>
+          </select>
+        </div>
+        <div class="cmd-controls-right">
+          <span class="caption" id="bind-status"></span>
+          <button class="btn btn-secondary btn-compact" id="btn-bind-refresh">刷新</button>
+          <button class="btn btn-secondary btn-compact" id="btn-bind-export">导出 CSV</button>
+        </div>
+      </div>
+
+      <div class="bind-table-wrap">
+        <table class="bind-table">
+          <thead>
+            <tr>
+              <th>战网ID</th>
+              <th>昵称</th>
+              <th>平台</th>
+              <th>绑定群</th>
+              <th>用户 SID</th>
+              <th>首次绑定</th>
+              <th>最近活跃</th>
+              <th class="num">查询次数</th>
+            </tr>
+          </thead>
+          <tbody id="bind-rows">
+            <tr><td class="muted" colspan="8">加载中...</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="bind-pager">
+        <button class="btn btn-secondary btn-compact" id="btn-bind-prev">上一页</button>
+        <span class="caption" id="bind-page-info">—</span>
+        <button class="btn btn-secondary btn-compact" id="btn-bind-next">下一页</button>
+      </div>
+    </section>
+
+    </div><!-- /#page-bindings -->
+
+
 
 
 
   </main>
 
   <script src="/api/plugin/page/bridge-sdk.js"></script>
-  <script src="./app.js?v=14"></script>
+  <script src="./app.js?v=15"></script>
 </body>
 </html>

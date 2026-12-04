@@ -111,6 +111,7 @@ async function init() {
   bindTimeTabs();
   bindErrorTabs();
   buildCategoryTabs();
+  bindBindingEvents();
   status("事件已绑定 ✓", "var(--c-success)");
 
   try {
@@ -274,6 +275,9 @@ async function refreshAll() {
     fetchErrors(),
   ]);
   renderAll();
+  if (document.getElementById("page-bindings")?.classList.contains("active")) {
+    await loadBindings(true);
+  }
 }
 
 async function fetchOverview() {
@@ -368,6 +372,7 @@ function bindNavTabs() {
 function switchPage(page) {
   document.querySelectorAll(".nav-tab").forEach(t => t.classList.toggle("active", t.dataset.page === page));
   document.querySelectorAll(".page").forEach(p => p.classList.toggle("active", p.id === "page-" + page));
+  if (page === "bindings") loadBindings(false);
 }
 
 // ══════════ SSE ══════════
@@ -875,6 +880,183 @@ async function clearAllStats() {
 
 function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
 function setEl(id, text) { const el = document.getElementById(id); if (el) el.textContent = text; }
+
+// ══════════ 战网绑定（与总览同页，独立 tab）══════════
+
+const bindState = { q: "", group: "", page: 1, pageSize: 50, total: 0, loading: false, loaded: false };
+
+/** 绑定时间是带时区的本地 ISO；监控库的最近活跃是 UTC 裸 ISO——两种都要能显示对。 */
+function fmtBindTime(value) {
+  const text = String(value || "").trim();
+  if (!text) return "";
+  const hasZone = /(?:Z|[+-]\d{2}:?\d{2})$/.test(text);
+  const date = new Date(hasZone ? text : text + "Z");
+  if (Number.isNaN(date.getTime())) return text;
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function bindSetStatus(text, kind) {
+  const st = document.getElementById("bind-status");
+  if (!st) return;
+  st.textContent = text || "";
+  st.style.color = kind === "error" ? "var(--c-error)" : kind === "warn" ? "var(--c-warning)" : "var(--c-muted-soft)";
+}
+
+function renderBindSummary(summary) {
+  const s = summary || {};
+  setEl("m-bind-total", s.total ?? 0);
+  setEl("m-bind-group", s.with_group ?? 0);
+  setEl("m-bind-groups", s.groups ?? 0);
+  setEl("m-bind-today", s.bound_today ?? 0);
+}
+
+function renderBindGroups(groups) {
+  const select = document.getElementById("bind-group-filter");
+  if (!select) return;
+  const current = bindState.group;
+  select.innerHTML = ['<option value="">全部群</option>'].concat(
+    (groups || []).map((g) => `<option value="${esc(g.group_id)}">${esc(g.group_id)}（${esc(g.count)}）</option>`)
+  ).join("");
+  const stillThere = (groups || []).some((g) => String(g.group_id) === current);
+  select.value = stillThere ? current : "";
+  bindState.group = select.value;
+}
+
+function renderBindRows(items) {
+  const tbody = document.getElementById("bind-rows");
+  if (!tbody) return;
+  if (!items || !items.length) {
+    tbody.innerHTML = '<tr><td class="muted" colspan="8">还没有匹配的绑定记录。</td></tr>';
+    return;
+  }
+  tbody.innerHTML = items.map((row) => {
+    const name = row.sender_name ? esc(row.sender_name) : '<span class="caption">—</span>';
+    const platform = row.platform ? `<span class="badge badge-pill">${esc(row.platform)}</span>` : '<span class="caption">—</span>';
+    const group = row.group_id ? esc(row.group_id) : '<span class="caption">私聊/未记录</span>';
+    const boundAt = row.bound_at ? esc(fmtBindTime(row.bound_at)) : '<span class="caption">旧记录</span>';
+    const active = row.last_active_at ? esc(fmtBindTime(row.last_active_at)) : '<span class="caption">无记录</span>';
+    return `<tr>
+      <td class="bind-bnet">${esc(row.bnet_id)}</td>
+      <td>${name}</td>
+      <td>${platform}</td>
+      <td>${group}</td>
+      <td class="bind-mono">${esc(row.user_id)}</td>
+      <td>${boundAt}</td>
+      <td>${active}</td>
+      <td class="num">${esc(row.cmd_count ?? 0)}</td>
+    </tr>`;
+  }).join("");
+}
+
+function renderBindPager() {
+  const pages = Math.max(1, Math.ceil(bindState.total / bindState.pageSize));
+  setEl("bind-page-info", bindState.total ? `第 ${bindState.page} / ${pages} 页 · 共 ${bindState.total} 条` : "共 0 条");
+  const prev = document.getElementById("btn-bind-prev");
+  const next = document.getElementById("btn-bind-next");
+  if (prev) prev.disabled = bindState.page <= 1;
+  if (next) next.disabled = bindState.page >= pages;
+}
+
+async function loadBindings(force) {
+  if (bindState.loading) return;
+  if (bindState.loaded && !force) return;
+  bindState.loading = true;
+  const btn = document.getElementById("btn-bind-refresh");
+  if (btn) btn.disabled = true;
+  bindSetStatus("加载中...");
+  try {
+    const data = await bridge.apiGet("binding/list", {
+      q: bindState.q,
+      group: bindState.group,
+      page: bindState.page,
+      page_size: bindState.pageSize,
+    });
+    bindState.total = Number(data.total || 0);
+    bindState.loaded = true;
+    renderBindSummary(data.summary);
+    renderBindGroups(data.groups);
+    renderBindRows(data.items);
+    renderBindPager();
+    bindSetStatus(bindState.total ? "" : "还没有人绑定战网账号");
+  } catch (e) {
+    console.error("bindings:", e.message || e);
+    bindSetStatus(`加载失败：${e.message || "未知错误"}`, "error");
+  } finally {
+    bindState.loading = false;
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function exportBindings() {
+  const btn = document.getElementById("btn-bind-export");
+  if (btn) btn.disabled = true;
+  bindSetStatus("正在导出...");
+  try {
+    // 同一条路由：format=csv 时后端回 CSV 文件
+    const result = await bridge.download("binding/list", { format: "csv", q: bindState.q, group: bindState.group }, "bindings.csv");
+    bindSetStatus(`已导出 ${result && result.filename ? result.filename : "bindings.csv"}`);
+  } catch (e) {
+    console.error("bindings export:", e.message || e);
+    bindSetStatus(`导出失败：${e.message || "未知错误"}`, "error");
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+function bindBindingEvents() {
+  const search = document.getElementById("bind-search");
+  let timer = null;
+  if (search) {
+    search.addEventListener("input", () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        bindState.q = search.value.trim();
+        bindState.page = 1;
+        loadBindings(true);
+      }, 250);
+    });
+  }
+  const groupFilter = document.getElementById("bind-group-filter");
+  if (groupFilter) {
+    groupFilter.addEventListener("change", () => {
+      bindState.group = groupFilter.value;
+      bindState.page = 1;
+      loadBindings(true);
+    });
+  }
+  const pageSize = document.getElementById("bind-page-size");
+  if (pageSize) {
+    pageSize.addEventListener("change", () => {
+      bindState.pageSize = Number(pageSize.value) || 50;
+      bindState.page = 1;
+      loadBindings(true);
+    });
+  }
+  const refresh = document.getElementById("btn-bind-refresh");
+  if (refresh) refresh.addEventListener("click", () => loadBindings(true));
+  const exportBtn = document.getElementById("btn-bind-export");
+  if (exportBtn) exportBtn.addEventListener("click", exportBindings);
+  const prev = document.getElementById("btn-bind-prev");
+  if (prev) {
+    prev.addEventListener("click", () => {
+      if (bindState.page > 1) {
+        bindState.page -= 1;
+        loadBindings(true);
+      }
+    });
+  }
+  const next = document.getElementById("btn-bind-next");
+  if (next) {
+    next.addEventListener("click", () => {
+      const pages = Math.max(1, Math.ceil(bindState.total / bindState.pageSize));
+      if (bindState.page < pages) {
+        bindState.page += 1;
+        loadBindings(true);
+      }
+    });
+  }
+}
 
 // ══════════ Start ══════════
 console.log("[Monitor] Starting...");

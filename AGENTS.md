@@ -25,7 +25,7 @@ AstrBot 插件是 `Star` 子类 + 装饰器（指令组、事件监听、过滤�
 - `core/` —— `domain/`（纯策略与数据定义，无内部依赖）、`service/`（编排：并发槽位、图片缓存、对局上下文、回复提示）、`platform/`（AstrBot / QQ / 媒体 URL 适配）
 - `features/` —— 各功能 handler 的具体实现（players、charts、summary、court、guess、wiki、binding、config、info、admin），由 `main.py` 的指令调用
 - `deploy/` —— 一键部署子系统：`ops/`（venv、git、进程、卸载、配置写入）、`ow/`（数据监控、后端指标、时区与球场数据）
-- `pages/dashboard/` —— WebUI 仪表盘（`pages/` 是 `views/` 的旧兼容别名，改这里按 [`agent-docs/views.md`](agent-docs/views.md) 的规则；**新增视图一律放 `views/`**）
+- `views/dashboard/` —— 唯一的 WebUI 页面「守望先锋数据查询」：`总览` / `战网绑定` 两个 tab 共用一套导航、配色与 bridge（页面从旧的 `pages/dashboard/` 整目录迁来；**`views/` 存在时宿主只认 `views/`，两处各留一份会让旧页面静默消失**）
 
 依赖方向：`main.py → features / core`，`core.platform` 只被 `core.service` 与 `main.py` 使用，`core.domain` 不依赖任何内部模块；`deploy/` 自成子系统，**禁止反向 import `main`**。
 

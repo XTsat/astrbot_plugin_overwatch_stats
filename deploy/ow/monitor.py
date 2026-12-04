@@ -480,6 +480,26 @@ class MonitorCollector:
             return [dict(r) for r in rows]
         return await self._run_sync(_q)
 
+    async def get_user_activity(self) -> dict[str, dict]:
+        """按用户聚合指令活跃度：{user_id: {"cmd_count": int, "last_active_at": ISO}}。
+
+        供绑定面板把「谁绑了哪个号」和「谁最近还在查」对起来；没有 user_id 的旧记录跳过。
+        """
+        def _q():
+            conn = sqlite3.connect(str(self._db_path))
+            rows = conn.execute(
+                """SELECT user_id, COUNT(*), MAX(recorded_at)
+                   FROM cmd_records
+                   WHERE user_id <> ''
+                   GROUP BY user_id"""
+            ).fetchall()
+            conn.close()
+            return {
+                str(r[0]): {"cmd_count": int(r[1] or 0), "last_active_at": str(r[2] or "")}
+                for r in rows
+            }
+        return await self._run_sync(_q)
+
     # ── 维护 ──
 
     async def clear_all_stats(self) -> int:

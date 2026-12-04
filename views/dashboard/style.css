@@ -452,3 +452,26 @@ button { cursor: pointer; font-family: var(--ff-body); border: none; outline: no
   .cmd-row-slim .cmd-bar-mini { display: none; }
   .charts-grid { grid-template-columns: 1fr; }
 }
+
+/* ═══════════════ 战网绑定（总览同页第二个 tab）═══════════════ */
+select.text-input { width: auto; min-width: 120px; cursor: pointer; }
+.bind-table-wrap {
+  margin-top: var(--s-md); border: 1px solid var(--c-hairline); border-radius: var(--r-md);
+  background: var(--c-canvas); overflow-x: auto;
+}
+.bind-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.bind-table th, .bind-table td {
+  padding: 9px var(--s-sm); text-align: left; white-space: nowrap;
+  border-bottom: 1px solid var(--c-hairline-soft);
+}
+.bind-table th { font-size: 12px; font-weight: 500; color: var(--c-muted); background: var(--c-surface-soft); }
+.bind-table tbody tr:last-child td { border-bottom: none; }
+.bind-table tbody tr:hover { background: var(--c-surface-soft); }
+.bind-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.bind-table .muted { text-align: center; padding: var(--s-lg); }
+.bind-bnet { font-weight: 600; color: var(--c-ink); }
+.bind-mono { font-family: var(--ff-code); font-size: 12px; color: var(--c-muted); }
+.bind-pager { display: flex; align-items: center; justify-content: center; gap: var(--s-sm); padding: var(--s-md) 0 0; }
+@media (max-width: 767px) {
+  .bind-table th, .bind-table td { padding: 7px var(--s-xs); }
+}

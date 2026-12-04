@@ -21,3 +21,7 @@ tags:
   - 猜猜
   - 一键部署
   - 游戏
+views:
+  - name: dashboard
+    title: 守望先锋数据查询
+    description: 运行总览、指令统计、错误日志、后端状态，以及每个用户绑定的战网账号与群

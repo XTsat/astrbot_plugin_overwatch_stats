@@ -94,7 +94,7 @@ except ImportError:
     from deploy import BrowserInstaller, MonitorCollector, MonitorSSEQueue, BackendMetricsReader  # type: ignore[no-redef]
 
 # Web API helpers
-from astrbot.api.web import request, json_response, error_response, stream_response
+from astrbot.api.web import request, json_response, error_response, file_response, stream_response
 
 # 拆分后的指令业务逻辑模块（handler 仅作薄封装，具体实现见 features/）
 try:
@@ -492,6 +492,7 @@ class OverstatsPlugin(Star):
         # 绕开 AstrBot 图片分支写死的 base64 上传（详见 core/platform/media_url.py）。
         self._media_url_server: MediaURLServer | None = None
         self._register_monitor_apis()
+        self._register_binding_apis()
         try:
             _monitor_db = self.plugin_data_dir / 'monitor_stats.sqlite3'
             self.monitor = MonitorCollector(_monitor_db)
@@ -1669,12 +1670,12 @@ class OverstatsPlugin(Star):
         need_release = False
         if not self._is_group_message(event):
             text = self._button_status_prompt() if self._progress_style == 'button' else base_text
-            return (self._format_markdown_by_platform(event, text), (None, need_release, None, False), False)
+            return (self._format_markdown_by_platform(event, text), (None, need_release, None, False, await self._event_sender_id(event)), False)
 
         # 贴表情：先在命令消息上贴「开始」，成功后不再发文字；贴不上就退回文字。
         if self._progress_style == 'emoji':
             if await self._platform.set_progress_reaction(event, 'start'):
-                return (None, (None, need_release, event, True), False)
+                return (None, (None, need_release, event, True, await self._event_sender_id(event)), False)
 
         await self._ensure_group_config_loaded()
         group_id = self._get_group_id(event)
@@ -1688,7 +1689,7 @@ class OverstatsPlugin(Star):
                 self._ensure_daily_prompt_state_current_unlocked()
                 prompted_users = self.daily_prompt_state.setdefault('prompted_users', {})
                 if prompted_users.get(user_id) or user_id in self.daily_prompt_pending_users:
-                    return (None, (None, need_release, None, False), False)
+                    return (None, (None, need_release, None, False, await self._event_sender_id(event)), False)
                 else:
                     self.daily_prompt_pending_users.add(user_id)
         # 状态提示里的 <qqbot-cmd-input> 只在 QQ 官方有意义；其他平台必须先剥成纯文本，
@@ -1703,13 +1704,26 @@ class OverstatsPlugin(Star):
             notice = self._format_markdown_by_platform(event, self.daily_group_prompt_notice)
             if notice not in prompt_text:
                 prompt_text = f'{prompt_text}\n💡 {notice}'
-        prompt_token = (user_id if daily_prompt_enabled and user_id else None, need_release, None, False)
+        # 第 5 位是发送者 ID：只给监控统计用（面板的查询次数/最近活跃），与每日提示的 user_id 分开，
+        # 因为后者只在开启群每日提示时才有值。
+        prompt_token = (user_id if daily_prompt_enabled and user_id else None, need_release, None, False,
+                        await self._event_sender_id(event))
         return (prompt_text, prompt_token, False)
 
     @staticmethod
     def _button_status_prompt() -> str:
         """按钮模式的中间提示：一句短话 + 可点的「获取图片」按钮（调用方负责按平台格式化）。"""
         return f'⏳ 正在查询…超时后可发 {GET_IMAGE_TAG} 补发'
+
+    async def _event_sender_id(self, event: AstrMessageEvent | None) -> str:
+        """取发送者 ID 用于监控统计；取不到返回空串（统计缺一列，不影响业务）。"""
+        if event is None:
+            return ''
+        try:
+            return str(event.get_sender_id() or '')
+        except Exception as e:
+            logger.warning(f'[astrbot_plugin_overwatch_stats] 读取发送者 ID 失败: {e}')
+            return ''
 
     async def _finalize_business_status_prompt(self, reservation_user_id, success: bool, cmd_name: str='', error_code: str=''):
         """释放每日提示预留并记录指令统计。
@@ -1721,15 +1735,21 @@ class OverstatsPlugin(Star):
         daily_user_id: str | None = None
         reaction_event = None
         used_reaction = False
+        stats_user_id = ''
         if isinstance(reservation_user_id, tuple):
             daily_user_id = reservation_user_id[0] if reservation_user_id else None
             if len(reservation_user_id) > 3:
                 reaction_event = reservation_user_id[2]
                 used_reaction = bool(reservation_user_id[3])
+            if len(reservation_user_id) > 4:
+                stats_user_id = str(reservation_user_id[4] or '')
         else:
             daily_user_id = reservation_user_id
         if cmd_name and self.monitor:
-            asyncio.ensure_future(self.monitor.record_command(cmd_name, success, error_code=error_code))
+            # user_id 供绑定面板按人对齐活跃度；旧调用方没有第 5 位时退回每日提示的 user_id
+            asyncio.ensure_future(self.monitor.record_command(
+                cmd_name, success, user_id=stats_user_id or (daily_user_id or ''), error_code=error_code,
+            ))
         # 贴表情模式：把「开始」换成完成/失败反馈；贴不上也不影响业务结果
         if used_reaction and reaction_event is not None:
             await self._platform.set_progress_reaction(reaction_event, 'done' if success else 'fail')
@@ -2938,35 +2958,99 @@ class OverstatsPlugin(Star):
         binds = self._binds_cache_get_all()
         cached = binds.get(user_key)
         if cached is not None:
-            return cached
+            return self._bind_record_bnet_id(cached) or None
         # 内存未命中：兼容旧 KV 存储，仅查一次；命中后迁入内存缓存并落盘
         try:
             old_kv_key = f'bind_{user_id}'
             old_bnet_id = await self.get_kv_data(old_kv_key, None)
             if old_bnet_id:
                 async with self.file_lock:
-                    binds[user_key] = str(old_bnet_id)
+                    binds[user_key] = self._build_bind_record(str(old_bnet_id))
                     self._save_binds(binds)
                 return str(old_bnet_id)
         except Exception as e:
-            logger.error(f'迁移数据失败: {e}')
+            logger.error(f'[astrbot_plugin_overwatch_stats] 迁移数据失败: {e}')
         return None
 
-    async def _set_user_bind_id(self, user_id: str, bnet_id: str):
+    @staticmethod
+    def _bind_record_bnet_id(raw: object) -> str:
+        """从绑定记录取战网 ID；兼容旧格式（纯字符串）与新格式（字段字典）。"""
+        if isinstance(raw, str):
+            return raw.strip()
+        if isinstance(raw, dict):
+            return str(raw.get('bnet_id') or '').strip()
+        return ''
+
+    @classmethod
+    def _bind_record_view(cls, user_id: str, raw: object) -> dict:
+        """把一条绑定记录拍平成面板用的行：旧格式缺的字段留空，不报错、不改盘。"""
+        rec = raw if isinstance(raw, dict) else {}
+        return {
+            'user_id': str(user_id),
+            'bnet_id': cls._bind_record_bnet_id(raw),
+            'sender_name': str(rec.get('sender_name') or ''),
+            'platform': str(rec.get('platform') or ''),
+            'group_id': str(rec.get('group_id') or ''),
+            'bound_at': str(rec.get('bound_at') or ''),
+            'updated_at': str(rec.get('updated_at') or ''),
+        }
+
+    @staticmethod
+    def _build_bind_record(
+        bnet_id: str,
+        *,
+        sender_name: str = '',
+        platform: str = '',
+        group_id: str = '',
+        previous: object = None,
+    ) -> dict:
+        """构造绑定记录。
+
+        `bound_at` 是「首次绑定时间」：换绑只更新 `updated_at`，不把首次绑定时间冲掉；
+        旧格式（纯字符串）没有时间信息，第一次被改写时以此刻补上。
+        """
+        now = datetime.now().astimezone().isoformat(timespec='seconds')
+        prev = previous if isinstance(previous, dict) else {}
+        prev_has_time = bool(str(prev.get('bound_at') or ''))
+        return {
+            'bnet_id': bnet_id,
+            'sender_name': sender_name or str(prev.get('sender_name') or ''),
+            'platform': platform or str(prev.get('platform') or ''),
+            'group_id': group_id or str(prev.get('group_id') or ''),
+            'bound_at': str(prev.get('bound_at') or '') if prev_has_time else now,
+            'updated_at': now,
+        }
+
+    async def _set_user_bind_id(
+        self,
+        user_id: str,
+        bnet_id: str,
+        *,
+        sender_name: str = '',
+        group_id: str = '',
+        platform: str = '',
+    ):
         async with self.file_lock:
             binds = self._binds_cache_get_all()
-            binds[str(user_id)] = bnet_id
+            key = str(user_id)
+            binds[key] = self._build_bind_record(
+                bnet_id,
+                sender_name=sender_name,
+                platform=platform,
+                group_id=group_id,
+                previous=binds.get(key),
+            )
             self._save_binds(binds)
         # 绑定变更后立即使提示服务的战网 ID 缓存失效，避免使用旧 ID 生成提示文案
         try:
             self._notice_service.invalidate_bind_cache(str(user_id))
-        except Exception:
-            pass
-            try:
-                old_kv_key = f'bind_{user_id}'
-                await self.delete_kv_data(old_kv_key)
-            except Exception:
-                pass
+        except Exception as e:
+            logger.warning(f'[astrbot_plugin_overwatch_stats] 绑定缓存失效失败: {e}')
+        # 磁盘绑定表已是权威存储，旧 KV 同名 key 不再有读取路径，顺手清掉避免长期残留
+        try:
+            await self.delete_kv_data(f'bind_{user_id}')
+        except Exception as e:
+            logger.warning(f'[astrbot_plugin_overwatch_stats] 清理旧绑定 KV 失败: {e}')
 
     async def _get_bnet_id(self, event: AstrMessageEvent, input_id: str='') -> str:
         if input_id and input_id.strip():
@@ -4436,6 +4520,158 @@ Args:
         ctx.register_web_api(f'/{P}/monitor/backend/upstream', self._api_monitor_backend_upstream, ['GET'], '上游统计')
         ctx.register_web_api(f'/{P}/monitor/rate_limit', self._api_monitor_rate_limit, ['GET'], '限流统计')
         ctx.register_web_api(f'/{P}/monitor/clear', self._api_monitor_clear, ['POST'], '清空统计')
+
+    def _register_binding_apis(self):
+        """注册战网绑定的 Web API（只有一条路由：JSON 列表，`format=csv` 时下载 CSV）。"""
+        P = getattr(self, 'name', '') or 'astrbot_plugin_overwatch_stats'
+        self.context.register_web_api(
+            f'/{P}/binding/list', self._api_binding_list, ['GET'], '战网绑定列表 / CSV 导出',
+        )
+
+    def _binding_rows(self) -> list[dict]:
+        """把绑定表拍平成面板行：跳过没有战网 ID 的脏记录，按绑定时间倒序。"""
+        rows = []
+        for user_id, raw in self._binds_cache_get_all().items():
+            row = self._bind_record_view(user_id, raw)
+            if not row['bnet_id']:
+                continue
+            rows.append(row)
+        # 没有绑定时间的旧记录排在最后（'0000' 比任何 ISO 时间都小）
+        rows.sort(key=lambda r: (r['bound_at'] or '0000', r['user_id']), reverse=True)
+        return rows
+
+    @staticmethod
+    def _binding_filter(rows: list[dict], q: str = '', group_id: str = '') -> list[dict]:
+        keyword = (q or '').strip().lower()
+        group_want = (group_id or '').strip()
+        if not keyword and not group_want:
+            return rows
+        out = []
+        for row in rows:
+            if group_want and row['group_id'] != group_want:
+                continue
+            if keyword:
+                haystack = ' '.join((row['bnet_id'], row['sender_name'], row['user_id'], row['group_id'])).lower()
+                if keyword not in haystack:
+                    continue
+            out.append(row)
+        return out
+
+    def _binding_group_options(self) -> list[dict]:
+        """有绑定用户的分组（群）清单，按人数倒序，供面板筛选用。"""
+        counts: dict[str, int] = {}
+        for user_id, raw in self._binds_cache_get_all().items():
+            row = self._bind_record_view(user_id, raw)
+            if row['bnet_id'] and row['group_id']:
+                counts[row['group_id']] = counts.get(row['group_id'], 0) + 1
+        return [
+            {'group_id': gid, 'count': count}
+            for gid, count in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+        ]
+
+    async def _binding_activity_map(self) -> dict[str, dict]:
+        """每个用户的指令活跃度（累计次数 + 最近一次时间），监控未初始化时为空表。"""
+        monitor = getattr(self, 'monitor', None)
+        if monitor is None:
+            return {}
+        try:
+            return await monitor.get_user_activity()
+        except Exception as e:
+            logger.warning(f'[astrbot_plugin_overwatch_stats] 读取用户活跃度失败: {e}')
+            return {}
+
+    def _binding_summary(self, rows: list[dict], activity: dict[str, dict]) -> dict:
+        today = datetime.now().strftime('%Y-%m-%d')
+        # 监控库的 recorded_at 存 UTC 的裸 ISO 串（datetime.utcnow），这里按 UTC 比才不错位
+        week_ago = (datetime.utcnow() - timedelta(days=7)).isoformat(timespec='seconds')
+        return {
+            'total': len(rows),
+            'with_group': sum(1 for r in rows if r['group_id']),
+            'with_name': sum(1 for r in rows if r['sender_name']),
+            'bound_today': sum(1 for r in rows if r['bound_at'].startswith(today)),
+            'active_7d': sum(
+                1 for r in rows
+                if str((activity.get(r['user_id']) or {}).get('last_active_at') or '') >= week_ago
+            ),
+            'groups': len({r['group_id'] for r in rows if r['group_id']}),
+        }
+
+    @staticmethod
+    def _query_str(key: str, default: str = '') -> str:
+        value = request.query.get(key, default)
+        return str(value if value is not None else default)
+
+    @classmethod
+    def _query_int(cls, key: str, default: int, low: int, high: int) -> int:
+        try:
+            value = int(cls._query_str(key, str(default)) or default)
+        except (TypeError, ValueError):
+            value = default
+        return max(low, min(value, high))
+
+    async def _api_binding_list(self):
+        """绑定列表：默认回 JSON；`format=csv` 时按同一筛选条件回 CSV 文件。
+
+        一条路由两种呈现，视图侧 `apiGet('binding/list')` 与 `download('binding/list', {format:'csv'})` 共用。
+        """
+        try:
+            q = self._query_str('q')
+            group_id = self._query_str('group')
+            rows = self._binding_filter(self._binding_rows(), q, group_id)
+            activity = await self._binding_activity_map()
+            if self._query_str('format').strip().lower() == 'csv':
+                path = await asyncio.to_thread(self._write_binding_export, rows, activity)
+                return file_response(str(path), filename='bindings.csv', content_type='text/csv; charset=utf-8')
+            page = self._query_int('page', 1, 1, 100000)
+            page_size = self._query_int('page_size', 50, 1, 500)
+            start = (page - 1) * page_size
+            items = rows[start:start + page_size]
+            for row in items:
+                act = activity.get(row['user_id']) or {}
+                row['cmd_count'] = int(act.get('cmd_count') or 0)
+                row['last_active_at'] = str(act.get('last_active_at') or '')
+            return json_response({
+                'total': len(rows),
+                'page': page,
+                'page_size': page_size,
+                'summary': self._binding_summary(rows, activity),
+                'groups': self._binding_group_options(),
+                'items': items,
+            })
+        except Exception as e:
+            logger.error(f'[astrbot_plugin_overwatch_stats] 读取绑定列表失败: {e}')
+            return error_response('读取绑定列表失败', status_code=500)
+
+    @staticmethod
+    def _csv_cell(value: object) -> str:
+        text = str(value or '')
+        if any(ch in text for ch in (',', '"', '\n', '\r')):
+            return '"' + text.replace('"', '""') + '"'
+        return text
+
+    def _write_binding_export(self, rows: list[dict], activity: dict[str, dict]) -> Path:
+        """把绑定行写成 CSV（UTF-8 BOM，Excel 直接打开不乱码）；顺带清理 1 小时前的旧导出。"""
+        temp_dir = self.plugin_data_dir / 'temp'
+        temp_dir.mkdir(parents=True, exist_ok=True)
+        cutoff = time.time() - 3600
+        for old in temp_dir.glob('bindings_export_*.csv'):
+            try:
+                if old.stat().st_mtime < cutoff:
+                    old.unlink()
+            except OSError:
+                pass
+        header = ['用户SID', '昵称', '战网ID', '绑定群', '平台', '首次绑定', '最近更新', '查询次数', '最近活跃']
+        lines = [','.join(header)]
+        for row in rows:
+            act = activity.get(row['user_id']) or {}
+            lines.append(','.join(self._csv_cell(v) for v in (
+                row['user_id'], row['sender_name'], row['bnet_id'], row['group_id'], row['platform'],
+                row['bound_at'], row['updated_at'], act.get('cmd_count') or 0, act.get('last_active_at') or '',
+            )))
+        path = temp_dir / f'bindings_export_{datetime.now().strftime("%Y%m%d%H%M%S%f")}.csv'
+        path.write_text('\r\n'.join(lines) + '\r\n', encoding='utf-8-sig')
+        return path
+
 
     async def _api_monitor_overview(self):
         if not self.monitor:
