@@ -4,6 +4,8 @@ import tempfile
 import traceback
 import asyncio
 import re
+import csv
+import io
 import hashlib
 import json
 import threading
@@ -2990,7 +2992,9 @@ class OverstatsPlugin(Star):
             'bnet_id': cls._bind_record_bnet_id(raw),
             'sender_name': str(rec.get('sender_name') or ''),
             'platform': str(rec.get('platform') or ''),
+            'bot_id': str(rec.get('bot_id') or ''),
             'group_id': str(rec.get('group_id') or ''),
+            'session': str(rec.get('session') or ''),
             'bound_at': str(rec.get('bound_at') or ''),
             'updated_at': str(rec.get('updated_at') or ''),
         }
@@ -3001,23 +3005,34 @@ class OverstatsPlugin(Star):
         *,
         sender_name: str = '',
         platform: str = '',
+        bot_id: str = '',
         group_id: str = '',
+        session: str = '',
+        bound_at: str = '',
         previous: object = None,
+        stamp_first_bind: bool = False,
     ) -> dict:
         """构造绑定记录。
 
-        `bound_at` 是「首次绑定时间」：换绑只更新 `updated_at`，不把首次绑定时间冲掉；
-        旧格式（纯字符串）没有时间信息，第一次被改写时以此刻补上。
+        `bound_at` 是「首次绑定时间」：换绑只更新 `updated_at`，不覆盖它。
+        旧格式（纯字符串）与 CSV 导入都没有时间信息——**不知道就留空**（面板显示「旧记录」），
+        只有 `stamp_first_bind=True`（用户当下真的发指令绑定）才写入此刻。
         """
         now = datetime.now().astimezone().isoformat(timespec='seconds')
         prev = previous if isinstance(previous, dict) else {}
-        prev_has_time = bool(str(prev.get('bound_at') or ''))
+        final_bound_at = (
+            str(bound_at or '').strip()
+            or str(prev.get('bound_at') or '').strip()
+            or (now if stamp_first_bind else '')
+        )
         return {
             'bnet_id': bnet_id,
             'sender_name': sender_name or str(prev.get('sender_name') or ''),
             'platform': platform or str(prev.get('platform') or ''),
+            'bot_id': bot_id or str(prev.get('bot_id') or ''),
             'group_id': group_id or str(prev.get('group_id') or ''),
-            'bound_at': str(prev.get('bound_at') or '') if prev_has_time else now,
+            'session': session or str(prev.get('session') or ''),
+            'bound_at': final_bound_at,
             'updated_at': now,
         }
 
@@ -3029,6 +3044,10 @@ class OverstatsPlugin(Star):
         sender_name: str = '',
         group_id: str = '',
         platform: str = '',
+        bot_id: str = '',
+        session: str = '',
+        bound_at: str = '',
+        stamp_first_bind: bool = True,
     ):
         async with self.file_lock:
             binds = self._binds_cache_get_all()
@@ -3037,8 +3056,12 @@ class OverstatsPlugin(Star):
                 bnet_id,
                 sender_name=sender_name,
                 platform=platform,
+                bot_id=bot_id,
                 group_id=group_id,
+                session=session,
+                bound_at=bound_at,
                 previous=binds.get(key),
+                stamp_first_bind=stamp_first_bind,
             )
             self._save_binds(binds)
         # 绑定变更后立即使提示服务的战网 ID 缓存失效，避免使用旧 ID 生成提示文案
@@ -4524,8 +4547,13 @@ Args:
     def _register_binding_apis(self):
         """注册战网绑定的 Web API（只有一条路由：JSON 列表，`format=csv` 时下载 CSV）。"""
         P = getattr(self, 'name', '') or 'astrbot_plugin_overwatch_stats'
+        # GET / POST 分开注册：宿主注册表按「路由 + 方法列表」去重，方法列表一变就从「原地替换」
+        # 退化成「新增一条」，而匹配时先命中旧条目——热重载后会看起来像没更新（旧实现挡住新实现）。
         self.context.register_web_api(
             f'/{P}/binding/list', self._api_binding_list, ['GET'], '战网绑定列表 / CSV 导出',
+        )
+        self.context.register_web_api(
+            f'/{P}/binding/list', self._api_binding_import, ['POST'], '导入战网绑定 CSV',
         )
 
     def _binding_rows(self) -> list[dict]:
@@ -4642,6 +4670,118 @@ Args:
             logger.error(f'[astrbot_plugin_overwatch_stats] 读取绑定列表失败: {e}')
             return error_response('读取绑定列表失败', status_code=500)
 
+    async def _api_binding_import(self):
+        """POST 导入：接收字段名为 `file` 的 CSV（导出文件可直接回灌）。"""
+        try:
+            files = await request.files()
+            upload = files.get('file')
+            if upload is None:
+                return error_response('缺少 CSV 文件（上传字段名必须是 file）', status_code=400)
+            if upload.content_length and upload.content_length > self._BIND_IMPORT_MAX_BYTES:
+                return error_response('CSV 超过 2 MB 上限，请拆分后再导入', status_code=400)
+            raw = await upload.read()
+            if len(raw) > self._BIND_IMPORT_MAX_BYTES:
+                return error_response('CSV 超过 2 MB 上限，请拆分后再导入', status_code=400)
+            try:
+                text = raw.decode('utf-8-sig')
+            except UnicodeDecodeError:
+                # Excel 另存的 GBK CSV 也接住，别让用户为编码重做文件
+                text = raw.decode('gbk', errors='replace')
+            result = await self._import_bindings(text)
+            return json_response(result)
+        except Exception as e:
+            logger.error(f'[astrbot_plugin_overwatch_stats] 导入绑定 CSV 失败: {e}')
+            return error_response('导入失败', status_code=500)
+
+    _BIND_IMPORT_MAX_BYTES = 2 * 1024 * 1024
+    _BIND_IMPORT_MAX_ROWS = 5000
+    _BIND_IMPORT_HEADER_ALIASES = {
+        '用户sid': 'user_id', 'user_id': 'user_id', 'userid': 'user_id', 'qq': 'user_id', '用户': 'user_id',
+        '昵称': 'sender_name', 'sender_name': 'sender_name', 'nickname': 'sender_name',
+        '战网id': 'bnet_id', 'bnet_id': 'bnet_id', 'battletag': 'bnet_id', '战网': 'bnet_id',
+        '机器人渠道': 'bot_id', 'bot_id': 'bot_id', '渠道': 'bot_id',
+        '绑定群': 'group_id', 'group_id': 'group_id', '群号': 'group_id',
+        '平台': 'platform', 'platform': 'platform',
+        '首次绑定': 'bound_at', 'bound_at': 'bound_at',
+        '最近更新': 'updated_at', 'updated_at': 'updated_at',
+        '会话': 'session', 'session': 'session', 'umo': 'session',
+    }
+
+    @classmethod
+    def _bind_import_header_map(cls, header: list[str]) -> dict[int, str]:
+        """把 CSV 表头映射成字段名：认中文（导出的原样表头）也认英文 key，未知列忽略。"""
+        mapping: dict[int, str] = {}
+        for idx, name in enumerate(header):
+            field = cls._BIND_IMPORT_HEADER_ALIASES.get(str(name).strip().lstrip('\ufeff').strip().lower())
+            if field:
+                mapping[idx] = field
+        return mapping
+
+    async def _import_bindings(self, text: str) -> dict:
+        """把 CSV 合并进绑定表：以「用户SID」为主键新增或更新，返回计数与逐行错误。
+
+        规则：表头认中文/英文两套写法；没有战网ID的行跳过；首次绑定时间只认 CSV 里给的，
+        没给就留空（面板显示「旧记录」），不凭空补一个假时间。
+        """
+        result = {'added': 0, 'updated': 0, 'skipped': 0, 'errors': []}
+        rows = list(csv.reader(io.StringIO(text)))
+        if not rows:
+            result['errors'].append('CSV 是空的')
+            return result
+        header_map = self._bind_import_header_map(rows[0])
+        fields = set(header_map.values())
+        if not {'user_id', 'bnet_id'} <= fields:
+            result['errors'].append('表头里必须同时有「用户SID」与「战网ID」（可直接用导出的 CSV 改）')
+            return result
+        body = rows[1:]
+        if len(body) > self._BIND_IMPORT_MAX_ROWS:
+            result['errors'].append(f'行数超过上限 {self._BIND_IMPORT_MAX_ROWS}，请拆分后再导入')
+            return result
+
+        async with self.file_lock:
+            binds = self._binds_cache_get_all()
+            for line_no, row in enumerate(body, start=2):
+                values = {field: (row[idx].strip() if idx < len(row) else '') for idx, field in header_map.items()}
+                user_id = values.get('user_id', '')
+                bnet_id = values.get('bnet_id', '')
+                if not user_id and not bnet_id:
+                    continue  # 空行
+                if not user_id:
+                    result['skipped'] += 1
+                    result['errors'].append(f'第 {line_no} 行缺用户SID')
+                    continue
+                if not bnet_id or ('#' not in bnet_id and '＃' not in bnet_id):
+                    result['skipped'] += 1
+                    result['errors'].append(f'第 {line_no} 行战网ID不合法：{bnet_id or "（空）"}')
+                    continue
+                existed = user_id in binds
+                binds[user_id] = self._build_bind_record(
+                    bnet_id,
+                    sender_name=values.get('sender_name', ''),
+                    platform=values.get('platform', ''),
+                    bot_id=values.get('bot_id', ''),
+                    group_id=values.get('group_id', ''),
+                    session=values.get('session', ''),
+                    bound_at=values.get('bound_at', ''),
+                    previous=binds.get(user_id),
+                    stamp_first_bind=False,
+                )
+                if existed:
+                    result['updated'] += 1
+                else:
+                    result['added'] += 1
+            self._save_binds(binds)
+        # 绑定表整体变了：让提示服务的战网 ID 缓存整体失效
+        try:
+            self._notice_service.invalidate_bind_cache('')
+        except Exception as e:
+            logger.warning(f'[astrbot_plugin_overwatch_stats] 导入后清理提示缓存失败: {e}')
+        logger.info(
+            f'[astrbot_plugin_overwatch_stats] 绑定 CSV 导入完成：新增 {result["added"]}、'
+            f'更新 {result["updated"]}、跳过 {result["skipped"]}'
+        )
+        return result
+
     @staticmethod
     def _csv_cell(value: object) -> str:
         text = str(value or '')
@@ -4660,13 +4800,15 @@ Args:
                     old.unlink()
             except OSError:
                 pass
-        header = ['用户SID', '昵称', '战网ID', '绑定群', '平台', '首次绑定', '最近更新', '查询次数', '最近活跃']
+        header = ['用户SID', '昵称', '战网ID', '机器人渠道', '绑定群', '平台', '首次绑定', '最近更新',
+                  '会话', '查询次数', '最近活跃']
         lines = [','.join(header)]
         for row in rows:
             act = activity.get(row['user_id']) or {}
             lines.append(','.join(self._csv_cell(v) for v in (
-                row['user_id'], row['sender_name'], row['bnet_id'], row['group_id'], row['platform'],
-                row['bound_at'], row['updated_at'], act.get('cmd_count') or 0, act.get('last_active_at') or '',
+                row['user_id'], row['sender_name'], row['bnet_id'], row['bot_id'], row['group_id'],
+                row['platform'], row['bound_at'], row['updated_at'], row['session'],
+                act.get('cmd_count') or 0, act.get('last_active_at') or '',
             )))
         path = temp_dir / f'bindings_export_{datetime.now().strftime("%Y%m%d%H%M%S%f")}.csv'
         path.write_text('\r\n'.join(lines) + '\r\n', encoding='utf-8-sig')

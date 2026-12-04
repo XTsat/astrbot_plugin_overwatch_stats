@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;600&family=Inter:wght@400;500&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./style.css?v=11" />
+  <link rel="stylesheet" href="./style.css?v=12" />
 </head>
 <body>
   <!-- 顶部导航 -->
@@ -191,7 +191,9 @@
         <div class="cmd-controls-right">
           <span class="caption" id="bind-status"></span>
           <button class="btn btn-secondary btn-compact" id="btn-bind-refresh">刷新</button>
+          <button class="btn btn-secondary btn-compact" id="btn-bind-import">导入 CSV</button>
           <button class="btn btn-secondary btn-compact" id="btn-bind-export">导出 CSV</button>
+          <input type="file" id="bind-import-file" accept=".csv,text/csv" style="display:none" />
         </div>
       </div>
 
@@ -202,6 +204,7 @@
               <th>战网ID</th>
               <th>昵称</th>
               <th>平台</th>
+              <th>渠道</th>
               <th>绑定群</th>
               <th>用户 SID</th>
               <th>首次绑定</th>
@@ -210,7 +213,7 @@
             </tr>
           </thead>
           <tbody id="bind-rows">
-            <tr><td class="muted" colspan="8">加载中...</td></tr>
+            <tr><td class="muted" colspan="9">加载中...</td></tr>
           </tbody>
         </table>
       </div>
@@ -231,6 +234,6 @@
   </main>
 
   <script src="/api/plugin/page/bridge-sdk.js"></script>
-  <script src="./app.js?v=15"></script>
+  <script src="./app.js?v=16"></script>
 </body>
 </html>

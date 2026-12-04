@@ -927,12 +927,15 @@ function renderBindRows(items) {
   const tbody = document.getElementById("bind-rows");
   if (!tbody) return;
   if (!items || !items.length) {
-    tbody.innerHTML = '<tr><td class="muted" colspan="8">还没有匹配的绑定记录。</td></tr>';
+    tbody.innerHTML = '<tr><td class="muted" colspan="9">还没有匹配的绑定记录。</td></tr>';
     return;
   }
   tbody.innerHTML = items.map((row) => {
     const name = row.sender_name ? esc(row.sender_name) : '<span class="caption">—</span>';
     const platform = row.platform ? `<span class="badge badge-pill">${esc(row.platform)}</span>` : '<span class="caption">—</span>';
+    const channel = row.bot_id
+      ? `<span title="${esc(row.session || "")}">${esc(row.bot_id)}</span>`
+      : '<span class="caption">—</span>';
     const group = row.group_id ? esc(row.group_id) : '<span class="caption">私聊/未记录</span>';
     const boundAt = row.bound_at ? esc(fmtBindTime(row.bound_at)) : '<span class="caption">旧记录</span>';
     const active = row.last_active_at ? esc(fmtBindTime(row.last_active_at)) : '<span class="caption">无记录</span>';
@@ -940,6 +943,7 @@ function renderBindRows(items) {
       <td class="bind-bnet">${esc(row.bnet_id)}</td>
       <td>${name}</td>
       <td>${platform}</td>
+      <td>${channel}</td>
       <td>${group}</td>
       <td class="bind-mono">${esc(row.user_id)}</td>
       <td>${boundAt}</td>
@@ -984,6 +988,25 @@ async function loadBindings(force) {
     bindSetStatus(`加载失败：${e.message || "未知错误"}`, "error");
   } finally {
     bindState.loading = false;
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function importBindings(file) {
+  if (!file) return;
+  const btn = document.getElementById("btn-bind-import");
+  if (btn) btn.disabled = true;
+  bindSetStatus(`正在导入 ${file.name} ...`);
+  try {
+    const result = await bridge.upload("binding/list", file);
+    const errs = Array.isArray(result?.errors) ? result.errors : [];
+    const summary = `新增 ${result?.added ?? 0} · 更新 ${result?.updated ?? 0} · 跳过 ${result?.skipped ?? 0}`;
+    bindSetStatus(errs.length ? `${summary}；${errs.slice(0, 3).join("；")}` : summary, errs.length ? "warn" : undefined);
+    await loadBindings(true);
+  } catch (e) {
+    console.error("bindings import:", e.message || e);
+    bindSetStatus(`导入失败：${e.message || "未知错误"}`, "error");
+  } finally {
     if (btn) btn.disabled = false;
   }
 }
@@ -1037,6 +1060,16 @@ function bindBindingEvents() {
   if (refresh) refresh.addEventListener("click", () => loadBindings(true));
   const exportBtn = document.getElementById("btn-bind-export");
   if (exportBtn) exportBtn.addEventListener("click", exportBindings);
+  const importBtn = document.getElementById("btn-bind-import");
+  const importFile = document.getElementById("bind-import-file");
+  if (importBtn && importFile) {
+    importBtn.addEventListener("click", () => importFile.click());
+    importFile.addEventListener("change", async () => {
+      const file = importFile.files && importFile.files[0];
+      importFile.value = "";
+      await importBindings(file);
+    });
+  }
   const prev = document.getElementById("btn-bind-prev");
   if (prev) {
     prev.addEventListener("click", () => {

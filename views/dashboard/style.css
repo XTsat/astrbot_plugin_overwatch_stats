@@ -455,6 +455,8 @@ button { cursor: pointer; font-family: var(--ff-body); border: none; outline: no
 
 /* ═══════════════ 战网绑定（总览同页第二个 tab）═══════════════ */
 select.text-input { width: auto; min-width: 120px; cursor: pointer; }
+/* 指标卡与搜索/筛选栏之间留出与 section-title 一致的呼吸位，别让工具栏贴着卡片 */
+#section-bindings .metrics-grid { margin-bottom: var(--s-lg); }
 .bind-table-wrap {
   margin-top: var(--s-md); border: 1px solid var(--c-hairline); border-radius: var(--r-md);
   background: var(--c-canvas); overflow-x: auto;
