@@ -4,7 +4,6 @@ import tempfile
 import traceback
 import asyncio
 import re
-import base64
 import hashlib
 import json
 import threading
@@ -51,6 +50,7 @@ try:
         should_skip_status_prompt,
     )
     from .core.service import (
+        BrowserQrLogin,
         CommandConcurrencyService,
         ImageCacheService,
         MatchHeroContextService,
@@ -76,6 +76,7 @@ except ImportError:  # 插件作为顶层模块加载时
         should_skip_status_prompt,
     )
     from core.service import (  # type: ignore[no-redef]
+        BrowserQrLogin,
         CommandConcurrencyService,
         ImageCacheService,
         MatchHeroContextService,
@@ -87,9 +88,9 @@ except ImportError:  # 插件作为顶层模块加载时
 
 # 监控模块
 try:
-    from .deploy import MonitorCollector, MonitorSSEQueue, BackendMetricsReader
+    from .deploy import BrowserInstaller, MonitorCollector, MonitorSSEQueue, BackendMetricsReader
 except ImportError:
-    from deploy import MonitorCollector, MonitorSSEQueue, BackendMetricsReader  # type: ignore[no-redef]
+    from deploy import BrowserInstaller, MonitorCollector, MonitorSSEQueue, BackendMetricsReader  # type: ignore[no-redef]
 
 # Web API helpers
 from astrbot.api.web import request, json_response, error_response, stream_response
@@ -105,6 +106,7 @@ try:
     from .features import config as features_config
     from .features import wiki as features_wiki
     from .features import guess as features_guess
+    from .features import login as features_login
 except ImportError:  # 插件作为顶层模块加载时
     from features import binding as features_binding  # type: ignore[no-redef]
     from features import summary as features_summary  # type: ignore[no-redef]
@@ -115,6 +117,7 @@ except ImportError:  # 插件作为顶层模块加载时
     from features import config as features_config  # type: ignore[no-redef]
     from features import wiki as features_wiki  # type: ignore[no-redef]
     from features import guess as features_guess  # type: ignore[no-redef]
+    from features import login as features_login  # type: ignore[no-redef]
 
 # 后端地址上下文：特权独立后端地址开启时，由 handler 入口（_run_with_cmd_slot /
 # 结果类指令）按指令身份写入，同任务内的 _fetch_image 经 _resolve_backend_url() 读取。
@@ -449,6 +452,17 @@ class OverstatsPlugin(Star):
         # 尽早写重载标记：__init__ 含同步 IO，旧实例的请求可能在此期间超时断开，
         # 标记要先于这些耗时操作落盘，旧实例才能识别为「重载中断」。
         self._mark_reload_window()
+        # 本地浏览器（可选）：扫码要自动换 token 才需要它。默认不装，
+        # 由「ow 安装浏览器」显式触发；扫码必须用它，没装时指令会提示去装。
+        try:
+            self.browser_installer = BrowserInstaller(self.plugin_data_dir)
+        except Exception as e:
+            logger.warning(f'[astrbot_plugin_overwatch_stats] 浏览器安装器初始化失败: {e}')
+            self.browser_installer = None
+        self.browser_login = BrowserQrLogin(self.browser_installer)
+        # 扫码监听后台任务：user_key → task（既持强引用避免被 GC 回收后静默消失，
+        # 也让同一用户重发指令时能取消上一次的轮询）
+        self._login_tasks: dict[str, asyncio.Task] = {}
         # 提示服务（service 层）：排队提示 / 超时预警的编排与去重
         self._notice_service = ReplyNoticeService(
             self._platform,
@@ -1769,6 +1783,16 @@ class OverstatsPlugin(Star):
                 self._image_cache_service.flush()
         except Exception as e:
             logger.warning(f'[astrbot_plugin_overwatch_stats] 停止图片缓存服务异常: {e}')
+        # 扫码监听任务：插件要卸载了，轮询没有必要继续（用户重发指令会起新的）
+        login_tasks = dict(getattr(self, '_login_tasks', None) or {})
+        for login_task in login_tasks.values():
+            if not login_task.done():
+                login_task.cancel()
+        for login_task in login_tasks.values():
+            try:
+                await login_task
+            except (asyncio.CancelledError, Exception):
+                pass
         for task_attr in ('daily_prompt_reset_task', '_cleanup_task', '_concurrency_reset_task',
                           '_slot_reclaim_task', '_image_cache_flush_task'):
             task = getattr(self, task_attr, None)
@@ -2618,6 +2642,9 @@ class OverstatsPlugin(Star):
             (['ow 全部'], self.show_all_commands),
             (['ow 速查'], self.quick_guide_command),
             (['ow 绑定'], self.dashen_bind),
+            (['ow 扫码'], self.dashen_scan),
+            (['ow 安装浏览器'], self.dashen_install_browser),
+            (['ow 浏览器状态'], self.dashen_browser_status),
             (['ow 今日'], self.dashen_today),
             (['ow 昨日'], self.dashen_yesterday),
             (['ow 本周'], self.dashen_week),
@@ -2822,6 +2849,7 @@ class OverstatsPlugin(Star):
         text = header + f"""📌 {_PLUGIN_DISPLAY_NAME} · 快速指南
 
 🔗 ➤ <qqbot-cmd-input text="ow 绑定 " show="绑定" reference="false" />示例：ow 绑定 Player#12345
+📷 ➤ <qqbot-cmd-input text="ow 扫码 " show="扫码" reference="false" />扫码取大神凭据（查赛季总结用）➤ <qqbot-cmd-input text="ow 安装浏览器 " show="安装浏览器" reference="false" />首次使用先装浏览器
 📊 ➤ <qqbot-cmd-input text="ow 今日 " show="今日" reference="false" /> ➤ <qqbot-cmd-input text="ow 昨日 " show="昨日" reference="false" /> ➤ <qqbot-cmd-input text="ow 本周 " show="本周" reference="false" />
 📈 ➤ <qqbot-cmd-input text="ow 数据 " show="数据" reference="false" /> ➤ <qqbot-cmd-input text="ow 对局 " show="对局" reference="false" /> ➤ <qqbot-cmd-input text="ow 单局 " show="单局" reference="false" />
 💪 ➤ <qqbot-cmd-input text="ow 快速强度 " show="快速强度" reference="false" /> ➤ <qqbot-cmd-input text="ow 竞技强度 " show="竞技强度" reference="false" />
@@ -3103,6 +3131,24 @@ class OverstatsPlugin(Star):
         async for r in features_binding.dashen_bind(self, event, bnet_id):
             yield r
 
+    @ow_root.command('扫码')
+    async def dashen_scan(self, event: AstrMessageEvent):
+        """扫码登录：出二维码，扫完服务端直接识别 role_id（token 仍需脚本）。"""
+        async for r in features_login.dashen_scan(self, event):
+            yield r
+
+    @ow_root.command('安装浏览器')
+    async def dashen_install_browser(self, event: AstrMessageEvent):
+        """安装扫码用的本地浏览器（约 750 MB）：装完扫码可直接换 token。"""
+        async for r in features_login.dashen_install_browser(self, event):
+            yield r
+
+    @ow_root.command('浏览器状态')
+    async def dashen_browser_status(self, event: AstrMessageEvent):
+        """查看扫码用浏览器装没装、装到哪一步。"""
+        async for r in features_login.dashen_browser_status(self, event):
+            yield r
+
     @filter.platform_adapter_type(filter.PlatformAdapterType.QQOFFICIAL | filter.PlatformAdapterType.QQOFFICIAL_WEBHOOK | filter.PlatformAdapterType.AIOCQHTTP)
     @filter.event_message_type(filter.EventMessageType.PRIVATE_MESSAGE | filter.EventMessageType.GROUP_MESSAGE)
     async def handle_direct_text_events(self, event: AstrMessageEvent):
@@ -3320,7 +3366,7 @@ class OverstatsPlugin(Star):
         """展示完整指令清单（/ow 指令集）"""
         text = f"""📋 **【{_PLUGIN_DISPLAY_NAME} · 完整指令清单】**（统一以 ow 开头，不带别称，避免与其它插件撞车）
 
-🔹 **基础：** /ow 帮助 · /ow 全部 · /ow 速查 · /ow 绑定 [战网ID] · /ow 取图
+🔹 **基础：** /ow 帮助 · /ow 全部 · /ow 速查 · /ow 绑定 [战网ID] · /ow 扫码（扫码取凭据）· /ow 安装浏览器（首次使用）· /ow 取图
 🔹 **战绩总结：** /ow 今日 · /ow 昨日 · /ow 本周 · /ow 赛季 [战网ID] [赛季号]（约 1-2 分钟，需对方在「大神账号」里有 token）
 🔹 **对局与玩家：** /ow 数据 [战网ID/模式] · /ow 对局 [战网ID] · /ow 单局 [序号] [简]（别名 /ow 本局） · /ow 同玩 ID1 ID2 · /ow 段位
 🔹 **强度与图表：** /ow 快速强度 · /ow 竞技强度 · /ow 快速云图 · /ow 竞技云图 · /ow 地图云图 · /ow 分布
@@ -3415,6 +3461,8 @@ class OverstatsPlugin(Star):
         help_text = f"""📌 {_PLUGIN_DISPLAY_NAME} · 帮助（所有指令都以 ow 开头）
 
 🔗 ➤ <qqbot-cmd-input text="ow 绑定 " show="绑定" reference="false" />示例：ow 绑定 Player#12345
+📷 ➤ <qqbot-cmd-input text="ow 扫码 " show="扫码" reference="false" />扫码取大神凭据：出二维码，扫完直接把 role_id + token 给你（查赛季总结用）
+🌐 ➤ <qqbot-cmd-input text="ow 安装浏览器 " show="安装浏览器" reference="false" />首次使用先装本地浏览器（约 750 MB，一次性）➤ <qqbot-cmd-input text="ow 浏览器状态 " show="浏览器状态" reference="false" />看装没装
 📋 ➤ <qqbot-cmd-input text="ow 今日 " show="今日" reference="false" /> ➤ <qqbot-cmd-input text="ow 昨日 " show="昨日" reference="false" /> ➤ <qqbot-cmd-input text="ow 本周 " show="本周" reference="false" /> ➤ <qqbot-cmd-input text="ow 赛季 " show="赛季" reference="false" />可选赛季号（约 1-2 分钟，需你的账号在「大神账号」里配过 token）
 📊 ➤ <qqbot-cmd-input text="ow 数据 " show="数据" reference="false" /> ➤ <qqbot-cmd-input text="ow 对局 " show="对局" reference="false" />可选英雄名/序号 ➤ <qqbot-cmd-input text="ow 单局 " show="单局" reference="false" />数字 可选英雄名 锐评开/锐评关/全员关/简（也可写成 ow 本局）
 📈 ➤ <qqbot-cmd-input text="ow 快速强度 " show="快速强度" reference="false" />可选对局数 ➤ <qqbot-cmd-input text="ow 竞技强度 " show="竞技强度" reference="false" />可选对局数 ➤ <qqbot-cmd-input text="ow 分布 " show="分布" reference="false" />可选 快速/竞技 段位

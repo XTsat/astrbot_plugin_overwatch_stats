@@ -35,6 +35,7 @@ from .concurrency_policy import (
     decide_admission,
 )
 from .concurrency_snapshot import ConcurrencySnapshot
+from .dashen_login import QrSession, QrState, mask_token, state_from_code
 from .slot import SlotRejected, SlotRequest, SlotTicket
 
 __all__ = [
@@ -56,4 +57,6 @@ __all__ = [
     "DEFAULT_TTL", "MAX_PER_USER", "ImageCacheEntry",
     "append_entry", "coerce_entry", "filter_alive", "is_alive", "most_recent",
     "IMAGE_MAGIC_PREFIXES", "is_valid_image_head",
+    # dashen login（扫码会话状态 / 凭据脱敏）
+    "QrSession", "QrState", "mask_token", "state_from_code",
 ]
