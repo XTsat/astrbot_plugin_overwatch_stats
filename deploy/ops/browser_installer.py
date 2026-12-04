@@ -35,6 +35,7 @@ import json
 import os
 import re
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 from astrbot.api import logger
@@ -92,6 +93,21 @@ def _browser_of(browser_dir: Path) -> Path | None:
     return None
 
 
+@dataclass(frozen=True)
+class BrowserChoice:
+    """一次浏览器定位的结果：可执行文件 + 来源 + 版本是否对得上。"""
+
+    executable: Path
+    source: str
+    revision: int
+    expected: int | None
+
+    @property
+    def exact(self) -> bool:
+        """revision 是否和 playwright 要的一致（读不到 playwright 版本时按可用处理）。"""
+        return self.expected is None or self.revision == self.expected
+
+
 def _read_chromium_revision(package_dir: Path) -> int | None:
     """读 playwright 包自带的 browsers.json，得到它认的 Chromium revision。"""
     manifest = package_dir / "driver" / "package" / "browsers.json"
@@ -125,8 +141,8 @@ class BrowserInstaller:
         self._stage = STAGE_CHECKING
         self._stage_message = ""
         self._last_error = ""
-        # 最近一次定位到的浏览器来源，供状态文案复用
-        self._resolved_source = ""
+        # 上一次定位的 (来源, revision)：来源/版本没变就不重复写日志
+        self._last_choice_key: tuple[str, int] | None = None
 
     # ── 状态查询（不发网络请求，纯本地判断）───────────────────
 
@@ -248,73 +264,88 @@ class BrowserInstaller:
                     roots.append((candidate, child.name))
         return roots
 
-    def resolve(self) -> tuple[Path | None, str]:
-        """定位本次扫码要用的 Chromium：返回 (可执行文件, 来源说明)。
+    def resolve(self) -> BrowserChoice | None:
+        """定位本次扫码要用的 Chromium（没有可用的返回 None）。
 
-        自己的目录优先（那是显式装好的），然后才是别的插件 / 系统缓存。
-        revision 对不上的一律跳过——交了给 playwright 也起不来。
+        优先级：版本一致的（自己的 → 别人的）> 版本不一致的（自己的 → 别人的）。
+        playwright 只认自己那版浏览器，所以版本不一致时不强行拦截——先拿它试，
+        真起不来再让用户装一套匹配的。
         """
         expected = self.expected_chromium_revision()
         own = self._iter_chromium(self._browsers_dir)
-        for revision, binary in own:
-            if expected is None or revision == expected:
-                self._resolved_source = "插件自己的浏览器目录"
-                return binary, self._resolved_source
+        external: list[tuple[str, int, Path]] = []
         for root, label in self._search_roots():
             for revision, binary in self._iter_chromium(root):
-                if expected is None or revision == expected:
-                    source = f"{label} 的浏览器"
-                    # 每轮扫码会多次问「就绪了吗」，只在来源变化时记一条，别刷屏
-                    if source != self._resolved_source:
-                        logger.info(
-                            f"[astrbot_plugin_overwatch_stats] 复用已有 Chromium：{binary}"
-                        )
-                    self._resolved_source = source
-                    return binary, source
-        self._resolved_source = ""
-        return None, ""
+                external.append((f"{label} 的浏览器", revision, binary))
+
+        for revision, binary in own:
+            if expected is None or revision == expected:
+                return self._remember(BrowserChoice(binary, "插件自己的浏览器目录", revision, expected))
+        for source, revision, binary in external:
+            if expected is None or revision == expected:
+                return self._remember(BrowserChoice(binary, source, revision, expected))
+
+        # 没有版本一致的：拿现成的试一把（失败由上层引导重新安装）
+        for revision, binary in own:
+            return self._remember(BrowserChoice(binary, "插件自己的浏览器目录", revision, expected))
+        for source, revision, binary in external:
+            return self._remember(BrowserChoice(binary, source, revision, expected))
+        return None
+
+    def _remember(self, choice: BrowserChoice) -> BrowserChoice:
+        """记下这次的选择；来源/版本没变就不重复写日志。"""
+        key = (choice.source, choice.revision)
+        if key != self._last_choice_key:
+            self._last_choice_key = key
+            if not choice.exact:
+                logger.warning(
+                    f"[astrbot_plugin_overwatch_stats] 浏览器版本不一致，先拿现成的试："
+                    f"{choice.executable}（rev {choice.revision}，playwright 要 {choice.expected}）"
+                )
+            elif choice.source != "插件自己的浏览器目录":
+                logger.info(
+                    f"[astrbot_plugin_overwatch_stats] 复用已有 Chromium：{choice.executable}"
+                )
+        return choice
+
+    def _own_choice(self) -> BrowserChoice | None:
+        """插件自己目录里版本对得上的那一套（没有时 None）。"""
+        expected = self.expected_chromium_revision()
+        for revision, binary in self._iter_chromium(self._browsers_dir):
+            if expected is None or revision == expected:
+                return BrowserChoice(binary, "插件自己的浏览器目录", revision, expected)
+        return None
 
     def chromium_executable(self) -> Path | None:
-        """本次扫码要启动的 Chromium 可执行文件（没有可用版本时 None）。"""
-        binary, _source = self.resolve()
-        return binary
-
-    def mismatched_chromium(self) -> tuple[str, int] | None:
-        """找得到 Chromium 但 revision 对不上时的 (来源, 实际版本)，用于文案提示。"""
-        expected = self.expected_chromium_revision()
-        if expected is None:
-            return None
-        candidates = [(self._browsers_dir, "插件自己的目录"), *self._search_roots()]
-        for root, label in candidates:
-            for revision, _binary in self._iter_chromium(root):
-                if revision != expected:
-                    return label, revision
-        return None
+        """本次扫码要启动的 Chromium 可执行文件（没有可用浏览器时 None）。"""
+        choice = self.resolve()
+        return choice.executable if choice is not None else None
 
     @property
     def is_ready(self) -> bool:
-        """能跑扫码的最小判据：playwright 可用 + 有版本对得上的 Chromium。"""
+        """能不能试着扫码：playwright 可用 + 找得到浏览器（版本不一致也算）。"""
         return self.has_playwright() and self.chromium_executable() is not None
+
+    @property
+    def own_ready(self) -> bool:
+        """插件自己的浏览器是否已装好且版本匹配（决定「安装」要不要干活）。"""
+        return self.has_playwright() and self._own_choice() is not None
 
     def status_text(self) -> str:
         """给用户看的一行状态。"""
-        binary, source = self.resolve()
-        if binary is not None and source:
-            if self.has_playwright():
-                return f"✅ 已就绪（{source}，扫码可以自动换 token）"
-            return "⚠️ 有 Chromium 但缺 playwright 包（发「ow 安装浏览器」可修复）"
-        mismatch = self.mismatched_chromium()
-        if mismatch is not None:
-            expected = self.expected_chromium_revision()
+        choice = self.resolve()
+        if choice is not None:
+            if not self.has_playwright():
+                return f"⚠️ 有浏览器（{choice.source}）但缺 playwright 包（发「ow 安装浏览器」可修复）"
+            if choice.exact:
+                return f"✅ 已就绪（{choice.source}，扫码可以自动换 token）"
             return (
-                f"⚠️ {mismatch[0]}里有 Chromium，但版本对不上"
-                f"（当前 playwright 要 {expected}，它是 {mismatch[1]}）"
+                f"⚠️ 先拿 {choice.source}试（rev {choice.revision}，"
+                f"playwright 要 {choice.expected}）；起不来就发「ow 安装浏览器」装一套匹配的"
             )
-        if not self.has_playwright() and not self.has_chromium():
-            return "❌ 未安装"
         if not self.has_playwright():
-            return "⚠️ 缺 playwright 包（重发「ow 安装浏览器」可修复）"
-        return "⚠️ 缺 Chromium（重发「ow 安装浏览器」可修复）"
+            return "❌ 未安装（也没有可复用的浏览器）"
+        return "⚠️ 缺 Chromium（发「ow 安装浏览器」可修复）"
 
     def browser_env(self) -> dict[str, str]:
         """装浏览器时要带的环境变量：只作用于安装子进程，不改进程本身。
@@ -417,14 +448,13 @@ class BrowserInstaller:
     ) -> tuple[bool, str]:
         """完整安装流程：确保 playwright → 下载 Chromium。
 
-        已经能跑（自己的浏览器，或别的插件装好且版本对得上）时直接返回成功；
-        中途失败会把阶段与原因记下来，下次重发指令可以续着装（venv 与已下载的
-        浏览器都会复用）。
+        只认「插件自己的浏览器」。复用别人的浏览器不算数——那套可能版本不对、
+        随时会被删，不能因为它拦着真正的下载。已经装好自己的就直接返回成功；
+        中途失败会把阶段与原因记下来，下次重发指令可以续着装。
         """
         async with self._lock:
-            if self.is_ready:
-                _binary, source = self.resolve()
-                message = f"浏览器已就绪（{source}），无需重装"
+            if self.own_ready:
+                message = "插件自己的浏览器已就绪，无需重装"
                 self._set_stage(STAGE_DONE, message)
                 return True, message
 
@@ -452,7 +482,7 @@ class BrowserInstaller:
                 return self._fail(f"下载 Chromium 失败：{tail}")
             if not self.has_chromium():
                 return self._fail("Chromium 下载完成但没找到浏览器目录，请查看插件日志")
-            if self.chromium_executable() is None:
+            if self._own_choice() is None:
                 return self._fail("Chromium 下载完成，但和当前 playwright 的版本对不上")
 
             self._set_stage(STAGE_DONE, "浏览器已就绪")

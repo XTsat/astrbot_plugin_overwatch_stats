@@ -3139,7 +3139,7 @@ class OverstatsPlugin(Star):
 
     @ow_root.command('安装浏览器')
     async def dashen_install_browser(self, event: AstrMessageEvent):
-        """准备扫码用的本地浏览器：容器里有现成的就复用，没有才下载（约 750 MB）。"""
+        """装一套插件自己的扫码浏览器（约 750 MB）；扫码时本来就会先复用现成的。"""
         async for r in features_login.dashen_install_browser(self, event):
             yield r
 
@@ -3462,7 +3462,7 @@ class OverstatsPlugin(Star):
 
 🔗 ➤ <qqbot-cmd-input text="ow 绑定 " show="绑定" reference="false" />示例：ow 绑定 Player#12345
 📷 ➤ <qqbot-cmd-input text="ow 扫码 " show="扫码" reference="false" />扫码取大神凭据：出二维码，扫完直接把 role_id + token 给你（查赛季总结用）
-🌐 ➤ <qqbot-cmd-input text="ow 安装浏览器 " show="安装浏览器" reference="false" />首次使用先准备本地浏览器（有现成的会复用，没有才下约 750 MB）➤ <qqbot-cmd-input text="ow 浏览器状态 " show="浏览器状态" reference="false" />看装没装
+🌐 ➤ <qqbot-cmd-input text="ow 安装浏览器 " show="安装浏览器" reference="false" />首次使用可装一套自己的浏览器（约 750 MB；扫码会先复用现成的）➤ <qqbot-cmd-input text="ow 浏览器状态 " show="浏览器状态" reference="false" />看装没装
 📋 ➤ <qqbot-cmd-input text="ow 今日 " show="今日" reference="false" /> ➤ <qqbot-cmd-input text="ow 昨日 " show="昨日" reference="false" /> ➤ <qqbot-cmd-input text="ow 本周 " show="本周" reference="false" /> ➤ <qqbot-cmd-input text="ow 赛季 " show="赛季" reference="false" />可选赛季号（约 1-2 分钟，需你的账号在「大神账号」里配过 token）
 📊 ➤ <qqbot-cmd-input text="ow 数据 " show="数据" reference="false" /> ➤ <qqbot-cmd-input text="ow 对局 " show="对局" reference="false" />可选英雄名/序号 ➤ <qqbot-cmd-input text="ow 单局 " show="单局" reference="false" />数字 可选英雄名 锐评开/锐评关/全员关/简（也可写成 ow 本局）
 📈 ➤ <qqbot-cmd-input text="ow 快速强度 " show="快速强度" reference="false" />可选对局数 ➤ <qqbot-cmd-input text="ow 竞技强度 " show="竞技强度" reference="false" />可选对局数 ➤ <qqbot-cmd-input text="ow 分布 " show="分布" reference="false" />可选 快速/竞技 段位

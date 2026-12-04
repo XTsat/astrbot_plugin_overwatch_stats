@@ -2,8 +2,8 @@
 
 三条指令各做一件事：
 
-- `ow 安装浏览器`：先找现成的 Chromium 复用（别的插件装的、系统缓存都行），
-  找不到才在插件数据目录装 playwright + Chromium（一次性）
+- `ow 安装浏览器`：在插件数据目录装一套自己的 playwright + Chromium（一次性）；
+  扫码时本来就会先复用现成的，装它只在这套被判定不可用、或用户想要自己的一套时
 - `ow 浏览器状态`：看装没装、装到哪一步
 - `ow 扫码`：出码 → 用户扫码 → 在同一个浏览器里换出 `role_id` + `token`
 
@@ -137,14 +137,14 @@ async def _watch_browser(plugin, event: AstrMessageEvent, browser, session) -> N
 
 
 async def dashen_install_browser(plugin, event: AstrMessageEvent):
-    """`ow 安装浏览器`：先复用现成的 Chromium，找不到再装 playwright + Chromium。"""
+    """`ow 安装浏览器`：真正装一套插件自己的 playwright + Chromium（复用别人的不算装好）。"""
     installer = getattr(plugin, "browser_installer", None)
     if installer is None:
         yield event.plain_result("❌ 浏览器安装器未初始化，请重载插件后再试")
         return
-    if installer.is_ready:
+    if installer.own_ready:
         yield event.plain_result(
-            "✅ 浏览器已经就绪，不用重复装。\n"
+            "✅ 插件自己的浏览器已经装好，不用重复装。\n"
             f"状态：{installer.status_text()}\n"
             "直接发「ow 扫码」就能取回凭据。"
         )
@@ -173,7 +173,9 @@ async def dashen_browser_status(plugin, event: AstrMessageEvent):
     if installer.stage == "failed" and installer.last_error:
         lines.append(f"上次失败原因：{installer.last_error[:200]}")
     if not installer.is_ready:
-        lines.append("装它：发「ow 安装浏览器」（约 750 MB，需要几分钟）")
+        lines.append("现在没有可用的浏览器：发「ow 安装浏览器」（约 750 MB，需要几分钟）")
+    elif not installer.own_ready:
+        lines.append("现在用的是现成浏览器；想要插件自己的一套，发「ow 安装浏览器」")
     yield event.plain_result(_text(plugin, event, "\n".join(lines)))
 
 
@@ -188,8 +190,8 @@ async def dashen_scan(plugin, event: AstrMessageEvent):
         return
     if installer is not None and not installer.is_ready:
         yield event.plain_result(
-            "⚠️ 扫码要先装本地浏览器（约 750 MB，一次性）。\n"
-            "发「ow 安装浏览器」装一下，装完再发「ow 扫码」。\n"
+            "⚠️ 现在没有可用的浏览器，扫码换 token 需要它。\n"
+            "发「ow 安装浏览器」准备一个（有现成的会复用，没有才下载约 750 MB）。\n"
             f"当前状态：{installer.status_text()}"
         )
         return
@@ -208,7 +210,14 @@ async def dashen_scan(plugin, event: AstrMessageEvent):
         return
     except BrowserLoginFailed as exc:
         logger.warning(f"[astrbot_plugin_overwatch_stats] 浏览器扫码失败: {exc}")
-        yield event.plain_result(f"❌ {exc}\n可以重发「ow 扫码」再试。")
+        lines = [f"❌ {exc}"]
+        if installer is not None and not installer.own_ready:
+            lines.append(
+                "现在用的是现成浏览器，可能和 playwright 的版本对不上；"
+                "要是反复失败，发「ow 安装浏览器」装一套自己的再试。"
+            )
+        lines.append("也可以重发「ow 扫码」再试。")
+        yield event.plain_result("\n".join(lines))
         return
 
     if session.qr_bytes:
