@@ -933,10 +933,15 @@ function renderBindRows(items) {
   tbody.innerHTML = items.map((row) => {
     const name = row.sender_name ? esc(row.sender_name) : '<span class="caption">—</span>';
     const platform = row.platform ? `<span class="badge badge-pill">${esc(row.platform)}</span>` : '<span class="caption">—</span>';
-    const channel = row.bot_id
-      ? `<span title="${esc(row.session || "")}">${esc(row.bot_id)}</span>`
+    // 渠道显示 bot_id；只导入了会话没填渠道时退回会话标识首段，两者都没有才显示 —
+    const session = String(row.session || "");
+    const channelText = row.bot_id || (session ? session.split(":")[0] : "");
+    const channel = channelText
+      ? `<span title="${esc(session)}">${esc(channelText)}</span>`
       : '<span class="caption">—</span>';
-    const group = row.group_id ? esc(row.group_id) : '<span class="caption">私聊/未记录</span>';
+    // 没有群号时区分「真的是私聊」和「老记录压根没有会话信息」，别都写成未记录
+    const isPrivate = !row.group_id && /friend/i.test(session);
+    const group = row.group_id ? esc(row.group_id) : `<span class="caption">${isPrivate ? "私聊" : "未记录"}</span>`;
     const boundAt = row.bound_at ? esc(fmtBindTime(row.bound_at)) : '<span class="caption">旧记录</span>';
     const active = row.last_active_at ? esc(fmtBindTime(row.last_active_at)) : '<span class="caption">无记录</span>';
     return `<tr>
@@ -992,13 +997,31 @@ async function loadBindings(force) {
   }
 }
 
+async function pullBindingProfiles() {
+  const btn = document.getElementById("btn-bind-refresh");
+  if (btn) btn.disabled = true;
+  bindSetStatus("正在从 QQ 拉取资料，逐人查询中...");
+  try {
+    const result = await bridge.apiPost("binding/import", { action: "pull" });
+    const errs = Array.isArray(result?.errors) ? result.errors : [];
+    const summary = `补到 ${result?.updated ?? 0} 条 · 未取到 ${result?.failed ?? 0} 条 · 跳过 ${result?.skipped ?? 0} 条`;
+    bindSetStatus(errs.length ? `${summary}；${errs.slice(0, 2).join("；")}` : summary, errs.length ? "warn" : undefined);
+    await loadBindings(true);
+  } catch (e) {
+    console.error("bindings pull:", e.message || e);
+    bindSetStatus(`拉取资料失败：${e.message || "未知错误"}`, "error");
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
 async function importBindings(file) {
   if (!file) return;
   const btn = document.getElementById("btn-bind-import");
   if (btn) btn.disabled = true;
   bindSetStatus(`正在导入 ${file.name} ...`);
   try {
-    const result = await bridge.upload("binding/list", file);
+    const result = await bridge.upload("binding/import", file);
     const errs = Array.isArray(result?.errors) ? result.errors : [];
     const summary = `新增 ${result?.added ?? 0} · 更新 ${result?.updated ?? 0} · 跳过 ${result?.skipped ?? 0}`;
     bindSetStatus(errs.length ? `${summary}；${errs.slice(0, 3).join("；")}` : summary, errs.length ? "warn" : undefined);
@@ -1057,7 +1080,16 @@ function bindBindingEvents() {
     });
   }
   const refresh = document.getElementById("btn-bind-refresh");
-  if (refresh) refresh.addEventListener("click", () => loadBindings(true));
+  if (refresh) {
+    // Ctrl / Shift + 刷新 = 顺带从 QQ 拉取缺失的昵称与群；普通点只重新读列表
+    refresh.addEventListener("click", (ev) => {
+      if (ev && (ev.ctrlKey || ev.metaKey || ev.shiftKey)) {
+        pullBindingProfiles();
+      } else {
+        loadBindings(true);
+      }
+    });
+  }
   const exportBtn = document.getElementById("btn-bind-export");
   if (exportBtn) exportBtn.addEventListener("click", exportBindings);
   const importBtn = document.getElementById("btn-bind-import");

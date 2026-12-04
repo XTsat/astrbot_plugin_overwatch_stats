@@ -4545,15 +4545,16 @@ Args:
         ctx.register_web_api(f'/{P}/monitor/clear', self._api_monitor_clear, ['POST'], '清空统计')
 
     def _register_binding_apis(self):
-        """注册战网绑定的 Web API（只有一条路由：JSON 列表，`format=csv` 时下载 CSV）。"""
+        """注册战网绑定的 Web API：GET 读列表（format=csv 时下载 CSV），POST 写（导入 / 回填）。"""
         P = getattr(self, 'name', '') or 'astrbot_plugin_overwatch_stats'
-        # GET / POST 分开注册：宿主注册表按「路由 + 方法列表」去重，方法列表一变就从「原地替换」
-        # 退化成「新增一条」，而匹配时先命中旧条目——热重载后会看起来像没更新（旧实现挡住新实现）。
+        # 读写用两条路由，且**方法列表一旦发布就不要再改**：宿主注册表按「路由 + 方法列表」去重，
+        # 方法列表变了就从「原地替换」退化成「新增一条」，而匹配时先命中旧条目——热重载后旧实例的
+        # 处理器会一直挡在新实现前面（表现为「改了没生效」）。旧条目只有进程重启才会清空。
         self.context.register_web_api(
             f'/{P}/binding/list', self._api_binding_list, ['GET'], '战网绑定列表 / CSV 导出',
         )
         self.context.register_web_api(
-            f'/{P}/binding/list', self._api_binding_import, ['POST'], '导入战网绑定 CSV',
+            f'/{P}/binding/import', self._api_binding_import, ['POST'], '导入战网绑定 CSV / 从 QQ 拉取资料',
         )
 
     def _binding_rows(self) -> list[dict]:
@@ -4670,9 +4671,177 @@ Args:
             logger.error(f'[astrbot_plugin_overwatch_stats] 读取绑定列表失败: {e}')
             return error_response('读取绑定列表失败', status_code=500)
 
-    async def _api_binding_import(self):
-        """POST 导入：接收字段名为 `file` 的 CSV（导出文件可直接回灌）。"""
+    _BACKFILL_MAX_USERS = 200
+    _BACKFILL_MAX_GROUPS = 20
+    _BACKFILL_DELAY = 0.3
+
+    def _iter_onebot_clients(self) -> list[tuple[str, object]]:
+        """列出可用的 OneBot（aiocqhttp）客户端：[(平台实例名, client)]。
+
+        回填走的是协议端 `call_action`（get_stranger_info / get_group_member_info）——
+        只有 OneBot 系有这类接口，QQ 官方（openid）拿不到资料，只能等用户下次发消息。
+        """
+        out: list[tuple[str, object]] = []
         try:
+            insts = list(self.context.platform_manager.platform_insts)
+        except Exception as e:
+            logger.warning(f'[astrbot_plugin_overwatch_stats] 读取平台实例失败: {e}')
+            return out
+        for inst in insts:
+            name = ''
+            try:
+                name = str(getattr(inst.meta(), 'name', '') or '')
+            except Exception as e:
+                logger.warning(f'[astrbot_plugin_overwatch_stats] 读取平台实例名失败: {e}')
+            get_client = getattr(inst, 'get_client', None)
+            if not callable(get_client):
+                continue
+            try:
+                client = get_client()
+            except Exception as e:
+                logger.warning(f'[astrbot_plugin_overwatch_stats] 取 [{name or "?"}] 客户端失败: {e}')
+                continue
+            if client is None or not callable(getattr(client, 'call_action', None)):
+                continue
+            # 只要 OneBot 系客户端：QQ 官方/微信那些实例也有 call_action，但动作名与参数完全不同
+            # （get_group_list 会报 Unknown or unsupported OneBot action），混进来只会白跑一轮。
+            client_cls = type(client).__name__.lower()
+            client_mod = type(client).__module__.lower()
+            if not any(k in client_cls or k in client_mod for k in ('cqhttp', 'onebot', 'aiocqhttp')):
+                continue
+            out.append((name, client))
+        return out
+
+    @staticmethod
+    async def _call_action_safe(client: object, action: str, **kwargs) -> object:
+        """调一次协议端接口；失败只记日志并回 None（回填是尽力而为，不能拖垮面板）。"""
+        try:
+            resp = await asyncio.wait_for(client.call_action(action, **kwargs), timeout=10)
+        except Exception as e:
+            logger.warning(f'[astrbot_plugin_overwatch_stats] 回填调用 {action} 失败: {e}')
+            return None
+        if isinstance(resp, dict) and str(resp.get('status') or '') == 'failed':
+            logger.warning(f'[astrbot_plugin_overwatch_stats] 回填调用 {action} 返回失败: {resp.get("wording") or resp.get("retcode")}')
+            return None
+        return resp
+
+    async def _pull_binding_profiles(self) -> dict:
+        """把绑定表里缺昵称（可顺带补群）的记录，从 QQ 协议端拉一遍并写回（面板「Ctrl+刷新」）。
+
+        - 昵称：`get_stranger_info`，一人一次
+        - 群：先用 `get_group_list` 取群列表，再逐个 `get_group_member_info` 试命中，
+          群数超过 `_BACKFILL_MAX_GROUPS` 就只补昵称，避免把协议端打到风控
+        - 只补空字段，不覆盖已有值；只在最后统一落盘一次
+        """
+        result = {'updated': 0, 'skipped': 0, 'failed': 0, 'errors': []}
+        clients = self._iter_onebot_clients()
+        if not clients:
+            result['errors'].append('没有可用的 OneBot(QQ) 机器人实例，无法拉取资料（QQ 官方 openid 拿不到资料）')
+            return result
+        inst_name, client = clients[0]
+
+        binds = self._binds_cache_get_all()
+        pending = []
+        for user_id, raw in binds.items():
+            row = self._bind_record_view(user_id, raw)
+            if not row['sender_name'] or not row['group_id']:
+                pending.append(row)
+        pending = pending[:self._BACKFILL_MAX_USERS]
+        if not pending:
+            result['errors'].append('没有需要拉取资料的记录')
+            return result
+
+        groups: list[str] = []
+        resp_groups = await self._call_action_safe(client, 'get_group_list')
+        if isinstance(resp_groups, list):
+            groups = [str(g.get('group_id')) for g in resp_groups if isinstance(g, dict) and g.get('group_id')]
+        elif resp_groups is not None:
+            logger.warning('[astrbot_plugin_overwatch_stats] get_group_list 返回结构异常，跳过补群')
+        may_probe_groups = bool(groups) and len(groups) <= self._BACKFILL_MAX_GROUPS
+        if groups and not may_probe_groups:
+            result['errors'].append(f'群数 {len(groups)} 超过 {self._BACKFILL_MAX_GROUPS}，本次只拉取昵称')
+
+        patches: dict[str, dict] = {}
+        for row in pending:
+            user_id = row['user_id']
+            patch: dict[str, str] = {}
+            if not user_id.isdigit():
+                result['skipped'] += 1
+                result['errors'].append(f'{user_id}：不是 QQ 号（QQ 官方 openid），协议端查不到资料')
+                continue
+            info = await self._call_action_safe(client, 'get_stranger_info', user_id=int(user_id), no_cache=True)
+            if isinstance(info, dict):
+                nickname = str(info.get('nickname') or info.get('card') or '').strip()
+                if nickname and not row['sender_name']:
+                    patch['sender_name'] = nickname
+                else:
+                    result['errors'].append(f'{user_id}：协议端没返回昵称（{str(info)[:80]}）')
+            if may_probe_groups and not row['group_id']:
+                for group_id in groups:
+                    member = await self._call_action_safe(
+                        client, 'get_group_member_info', group_id=int(group_id) if group_id.isdigit() else group_id,
+                        user_id=int(user_id), no_cache=True,
+                    )
+                    await asyncio.sleep(self._BACKFILL_DELAY)
+                    if isinstance(member, dict) and str(member.get('user_id') or '') == user_id:
+                        patch['group_id'] = group_id
+                        break
+            if patch:
+                patches[user_id] = patch
+                result['updated'] += 1
+            else:
+                result['failed'] += 1
+            await asyncio.sleep(self._BACKFILL_DELAY)
+
+        if patches:
+            async with self.file_lock:
+                current = self._binds_cache_get_all()
+                for user_id, patch in patches.items():
+                    raw = current.get(user_id)
+                    if raw is None:
+                        continue
+                    view = self._bind_record_view(user_id, raw)
+                    current[user_id] = self._build_bind_record(
+                        view['bnet_id'],
+                        sender_name=patch.get('sender_name', ''),
+                        platform=view['platform'] or inst_name,
+                        bot_id=view['bot_id'],
+                        group_id=patch.get('group_id', ''),
+                        session=view['session'],
+                        bound_at=view['bound_at'],
+                        previous=raw,
+                        stamp_first_bind=False,
+                    )
+                self._save_binds(current)
+            try:
+                self._notice_service.invalidate_bind_cache('')
+            except Exception as e:
+                logger.warning(f'[astrbot_plugin_overwatch_stats] 回填后清理提示缓存失败: {e}')
+        logger.info(
+            f'[astrbot_plugin_overwatch_stats] 绑定资料拉取完成（{inst_name or "onebot"}）：'
+            f'补到 {result["updated"]} 条、未取到 {result["failed"]} 条、跳过 {result["skipped"]} 条'
+        )
+        return result
+
+    async def _api_binding_import(self):
+        """POST：`{"action":"pull"}` 从 QQ 拉取缺失的昵称/群；否则按字段名 `file` 的 CSV 导入。"""
+        try:
+            # 回填走 JSON 体（bridge.apiPost）；CSV 导入走 multipart。先按 content-type 分流，
+            # 读原始 body 再自己解析——宿主这层的 request.json() 在扩展路由上拿不到已解析的对象。
+            action = ''
+            content_type = str(getattr(request, 'content_type', '') or '').lower()
+            if 'json' in content_type:
+                raw_body = await request.body()
+                if raw_body:
+                    try:
+                        payload = json.loads(raw_body)
+                        if isinstance(payload, dict):
+                            action = str(payload.get('action') or '').strip().lower()
+                    except ValueError as e:
+                        logger.warning(f'[astrbot_plugin_overwatch_stats] 绑定路由的 JSON 体解析失败: {e}')
+            action = action or self._query_str('action').strip().lower()
+            if action in ('pull', 'backfill'):  # backfill 是旧名，保留一版兼容
+                return json_response(await self._pull_binding_profiles())
             files = await request.files()
             upload = files.get('file')
             if upload is None:

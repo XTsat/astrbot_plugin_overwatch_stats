@@ -114,5 +114,6 @@ Python **3.12+**（AstrBot ≥ v4.14.7 的运行要求）。依赖只进 `requir
 - **数据落盘位置**：统一 `get_astrbot_data_path()/plugin_data/<plugin_name>/`（见 `main.py` 的 `plugin_data_dir`），临时图片在该目录下的 `temp/`；禁止写插件自身目录。
 - **本仓库没有 `requirements.txt`**：运行时依赖由 AstrBot 宿主环境提供（`aiohttp`、`astrbot.api` 等），新增第三方依赖前先确认宿主已装，确认要引入再补 `requirements.txt`。
 - **`metadata.yaml` 口径**：`name` 必须与仓库目录同名（`astrbot_plugin_overwatch_stats`），`author` 为本仓库作者（`XTsat`），市场身份是 `XTsat/astrbot_plugin_overwatch_stats`——改 `author` / `name` 等于换插件身份，老用户更新会断、用户数据目录也会变，非发版不要动。`category` 固定 `game`，`tags` 走全量单概念口径；`astrbot_version` 与 `support_platforms` **暂不声明**（未经逐版本实测，填错会把用户拦在加载前），不要为了字段齐全去估填。
+- **插件 Web API 的方法列表一旦发布就别改**：`ctx.register_web_api(route, handler, methods, desc)` 按「路由 + 方法列表」去重，只有完全相同的 `methods` 才会原地替换；把 `['GET']` 改成 `['GET','POST']` 会变成**新增一条**，而匹配时先命中旧条目——旧实例的处理器会一直挡在新实现前面（表现为热重载后「改了没生效」），只有进程重启才清空。新增写操作请**开新路由**（如 `binding/import`），不要往既有路由上加方法。
 - **监控面板的错误日志靠显式上报，不靠抓日志**：`deploy/ow/monitor.py` 的 `MonitorCollector.record_error()` 是写入入口，由 `main.py` 的 `_report_monitor_error()`（后端请求失败、指令执行异常）与 `features/players.py`、`features/guess.py` 的失败出口调用。不要为了「自动收集错误」再给 astrbot logger 挂钩子——上架规则禁止，且会污染宿主的日志链路。
 - **上游是第三方仓库**：本仓库 fork 自 `Zzzzzzouhang/astrbot_plugin_overstats`，合并上游时保留本节约定，不要把上游写法当成新规范来源。
