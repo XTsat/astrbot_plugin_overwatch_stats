@@ -150,7 +150,7 @@ class BrowserQrSession:
     uuid: str = ""
     qr_bytes: bytes = b""
     status: str = "waiting"          # waiting / scanned / done / failed / expired
-    message: str = "请用大神 App 扫码"
+    message: str = "请用网易大神 App 扫码"
     role_id: int = 0
     token: str = ""
     created_at: float = field(default_factory=time.time)
@@ -560,12 +560,12 @@ class BrowserQrLogin:
                     break
                 if code in ("403", "404", "410"):
                     session.status = "expired"
-                    session.message = "二维码已失效，请重新发送「ow 扫码」"
+                    session.message = "二维码已过期，请重新发送「ow 扫码」"
                     return
                 if code in ("400", "409"):
                     if session.status == "waiting":
                         session.status = "scanned"
-                        session.message = "已扫码，请在手机上确认登录"
+                        session.message = "已扫码，请在手机上点「确认登录」"
                         logger.info("[astrbot_plugin_overwatch_stats] 二维码已被扫描")
                     # 确认后 authstatus 有时停在 409：顺带探一次 qrcodeauth，
                     # 它回 200 就说明登录态可以换了，不必死等。
@@ -587,7 +587,7 @@ class BrowserQrLogin:
                 shown = "等待超时" if code in ("", "ERR", "TIMEOUT") else code
                 logger.warning(f"[astrbot_plugin_overwatch_stats] qrcodeauth 返回 {auth}")
                 session.status = "failed"
-                session.message = f"扫码确认了，但换登录态失败（{shown}）。重发「ow 扫码」再试一次"
+                session.message = f"扫码确认了，但换登录态失败（{shown}）"
                 return
 
             logger.info(
@@ -609,9 +609,7 @@ class BrowserQrLogin:
             ok, error = await self._ensure_web_login(page, context)
             if not ok:
                 session.status = "failed"
-                session.message = (
-                    f"扫码确认了，但登录态没建立起来：{error}。重发「ow 扫码」再试一次"
-                )
+                session.message = f"扫码确认了，但登录态没建立起来：{error}"
                 return
 
             roles, error = await self._fetch_roles(page, context)
@@ -635,7 +633,7 @@ class BrowserQrLogin:
 
             session.role_id = roles[0][0]
             session.status = "failed"
-            session.message = f"换 token 失败，上游返回：{last_raw or '（无响应）'}"
+            session.message = str(last_raw or "上游无响应")
         except asyncio.CancelledError:
             raise
         except Exception as exc:

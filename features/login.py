@@ -90,34 +90,64 @@ async def _save_scan_account(plugin, session) -> bool:
         return False
 
 
-async def _watch_browser(plugin, event: AstrMessageEvent, browser, session) -> None:
-    """盯浏览器扫码会话，把状态变化与最终凭据推给用户。"""
+async def _bind_hint(plugin, event: AstrMessageEvent) -> str:
+    """扫码成功后的补充提示：还没绑战网 ID 时，提醒用户绑一次。"""
     try:
+        user_id = event.get_sender_id()
+        bound = await plugin._get_user_bind_id(user_id)
+    except Exception as exc:  # 读绑定失败只是少一句提示，不能影响登录结果
+        logger.debug(f"[astrbot_plugin_overwatch_stats] 读取战网绑定失败: {exc}")
+        return ""
+    if bound:
+        return ""
+    return "\n还没绑战网 ID：发「ow 绑定 昵称#12345」即可。"
+
+
+async def _watch_browser(plugin, event: AstrMessageEvent, browser, session) -> None:
+    """盯浏览器扫码会话，把状态推进与最终结果推给用户。"""
+    try:
+        last_rank = -1
         while not session.finished:
             await asyncio.sleep(POLL_INTERVAL)
+            # 「已扫码」只在观察到 scanned 时补一次：用阶段判断而不是状态相等，
+            # 避免扫码与确认落在同一个轮询窗口时漏发。
+            rank = {"waiting": 0, "scanned": 1}.get(session.status, 2)
+            if rank == 1 and last_rank < 1:
+                await _push(plugin, event, "已扫码，请在手机上点「确认登录」")
+            last_rank = max(last_rank, rank)
 
         if session.status == "done" and session.token:
-            # 凭据直接写进配置，聊天里只回一句「登录成功」，不把 token 发出来。
+            # 凭据直接写进配置，聊天里只回「登录成功」，不把 token 发出来。
             saved = await _save_scan_account(plugin, session)
             if saved:
-                await _push(plugin, event, "✅ 登录成功")
+                hint = await _bind_hint(plugin, event)
+                await _push(plugin, event, f"✅ 登录成功！{hint}")
             else:
                 await _push(
                     plugin,
                     event,
-                    "✅ 登录成功，但账号没能写进配置，请重发「ow 扫码」或到「基础 → 大神账号」检查",
+                    "❌ 拿到 role_id 了，但写入配置失败，请查看插件日志或到「基础 → 大神账号」检查",
                 )
+        elif session.status == "expired":
+            await _push(plugin, event, f"⌛ {session.message}")
+        elif session.status == "failed" and session.role_id > 0:
+            await _push(
+                plugin,
+                event,
+                f"⚠️ 已识别到你的 role_id {session.role_id}，但没拿到 token：{session.message}\n"
+                "重发「ow 扫码」再试一次即可。",
+            )
         else:
             await _push(
                 plugin,
                 event,
-                f"❌ {session.message}\n重发「ow 扫码」可以再试一次。",
+                f"❌ {session.message}\n重发「ow 扫码」再试一次。",
             )
     except asyncio.CancelledError:
         raise
     except Exception as exc:
         logger.error(f"[astrbot_plugin_overwatch_stats] 扫码监听异常: {exc}")
-        await _push(plugin, event, f"❌ 扫码流程出错：{exc}")
+        await _push(plugin, event, f"❌ 扫码流程出错：{exc}\n可重发「ow 扫码」再试一次")
     finally:
         # 用户重发 / 插件卸载时这个任务会被取消，必须把浏览器那边的任务也收掉，
         # 否则 Chromium 进程要等自己的 3 分钟超时才退出。
@@ -174,11 +204,11 @@ async def dashen_scan(plugin, event: AstrMessageEvent):
     installer = getattr(plugin, "browser_installer", None)
 
     if browser is None:
-        yield event.plain_result("❌ 登录服务未初始化，请重载插件后再试")
+        yield event.plain_result("❌ 扫码登录启动失败：登录服务未初始化，请重载插件后再试")
         return
     if installer is not None and not installer.is_ready:
         yield event.plain_result(
-            "⚠️ 现在没有可用的浏览器，扫码换 token 需要它。\n"
+            "❌ 扫码登录启动失败：现在没有可用的浏览器，扫码换 token 需要它。\n"
             "发「ow 安装浏览器」准备一个（有现成的会复用，没有才下载约 750 MB）。\n"
             f"当前状态：{installer.status_text()}"
         )
@@ -193,12 +223,12 @@ async def dashen_scan(plugin, event: AstrMessageEvent):
         session = await browser.start(user_key)
     except BrowserUnavailable as exc:
         yield event.plain_result(
-            f"❌ {exc}\n发「ow 安装浏览器」装一下（约 750 MB），装完再扫码。"
+            f"❌ 扫码登录启动失败：{exc}\n发「ow 安装浏览器」装一下（约 750 MB），装完再扫码。"
         )
         return
     except BrowserLoginFailed as exc:
         logger.warning(f"[astrbot_plugin_overwatch_stats] 浏览器扫码失败: {exc}")
-        lines = [f"❌ {exc}"]
+        lines = [f"❌ 扫码登录启动失败：{exc}"]
         if installer is not None and not installer.own_ready:
             lines.append(
                 "现在用的是现成浏览器，可能和 playwright 的版本对不上；"
@@ -216,8 +246,7 @@ async def dashen_scan(plugin, event: AstrMessageEvent):
         _text(
             plugin,
             event,
-            "📱 用**大神 App** 扫上面的二维码（约 3 分钟内有效）\n"
-            "扫完在手机上点「确认登录」，我这边会自动把账号和 token 都取回来。",
+            "用网易大神 App 扫码登录",
         )
     )
     task = asyncio.create_task(_watch_browser(plugin, event, browser, session))
