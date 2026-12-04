@@ -906,7 +906,7 @@ function bindSetStatus(text, kind) {
 function renderBindSummary(summary) {
   const s = summary || {};
   setEl("m-bind-total", s.total ?? 0);
-  setEl("m-bind-group", s.with_group ?? 0);
+  setEl("m-bind-active7d", s.active_7d ?? 0);
   setEl("m-bind-groups", s.groups ?? 0);
   setEl("m-bind-today", s.bound_today ?? 0);
 }

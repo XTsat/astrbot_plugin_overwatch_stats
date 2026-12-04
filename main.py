@@ -4781,6 +4781,7 @@ Args:
         week_ago = (datetime.utcnow() - timedelta(days=7)).isoformat(timespec='seconds')
         return {
             'total': len(rows),
+            # with_group / with_name 面板不再单独展示（新绑定都会带），保留给「还缺哪些资料」的判断
             'with_group': sum(1 for r in rows if r['group_id']),
             'with_name': sum(1 for r in rows if r['sender_name']),
             'bound_today': sum(1 for r in rows if r['bound_at'].startswith(today)),
