@@ -12,6 +12,10 @@
 登录 cookie 与设备指纹都留着。用户第一次扫码后，后续再扫码不用重新登录，
 也降低被当成陌生设备而弹验证的概率。
 
+**浏览器从哪来**：不写进程级 `PLAYWRIGHT_BROWSERS_PATH`——同一进程里还有别的插件
+在跑 playwright，改了会一起带偏。安装器会把找到的 Chromium 可执行文件交过来，
+这里直接以 `executable_path` 启动；没有现成浏览器时才按 playwright 默认路径找。
+
 依赖缺失（没装浏览器）时抛 `BrowserUnavailable`，由上层提示去装；本模块不自动
 下载——装浏览器是用户显式发指令才做的事。
 """
@@ -20,6 +24,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+import sys
 import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
@@ -27,7 +32,9 @@ from typing import TYPE_CHECKING
 from astrbot.api import logger
 
 if TYPE_CHECKING:  # 只为类型标注，运行期不 import（没装 playwright 时也能加载本模块）
-    from playwright.async_api import BrowserContext, Page
+    from collections.abc import Callable
+
+    from playwright.async_api import BrowserContext, Page, PlaywrightContextManager
 
 DS_HOME = "https://ds.163.com/"
 # 与站点自己的前端保持一致：守望先锋战报接口的 appKey 是 bn
@@ -204,6 +211,37 @@ class BrowserQrLogin:
         """浏览器是否就绪（不发网络请求）。"""
         return bool(self._installer and self._installer.is_ready)
 
+    def _executable(self) -> str | None:
+        """安装器定位到的 Chromium 可执行文件（没有时返回 None，走默认路径）。"""
+        resolver = getattr(self._installer, "chromium_executable", None)
+        if not callable(resolver):
+            return None
+        try:
+            path = resolver()
+        except Exception as exc:
+            logger.warning(f"[astrbot_plugin_overwatch_stats] 定位浏览器失败: {exc}")
+            return None
+        return str(path) if path else None
+
+    def _load_playwright(self) -> "Callable[[], PlaywrightContextManager]":
+        """优先用宿主的 playwright；宿主没有时把专用 venv 的包目录接进来再试。
+
+        安装器在宿主已有 playwright 时不会再建 venv，所以这两条路刚好互补：
+        宿主有就直接 import，宿主没有才退回插件自己的 venv。
+        """
+        try:
+            from playwright.async_api import async_playwright
+            return async_playwright
+        except ImportError:
+            site = getattr(self._installer, "venv_site_packages", None)
+            site_path = site() if callable(site) else None
+            if site_path is None:
+                raise
+            if str(site_path) not in sys.path:
+                sys.path.insert(0, str(site_path))
+            from playwright.async_api import async_playwright
+            return async_playwright
+
     # ── 内部：在浏览器里跑完整流程 ────────────────────────────
 
     async def start(self, user_key: str) -> BrowserQrSession:
@@ -215,9 +253,13 @@ class BrowserQrLogin:
             raise BrowserUnavailable("没装浏览器，扫码换 token 需要它")
 
         try:
-            from playwright.async_api import async_playwright
-        except ImportError as exc:  # 包没装进专用 venv
+            async_playwright = self._load_playwright()
+        except ImportError as exc:  # 宿主与专用 venv 里都没有 playwright
             raise BrowserUnavailable("playwright 未安装") from exc
+
+        # 现成的 Chromium 直接指给 playwright（可能是别的插件装的）。
+        # 不用 PLAYWRIGHT_BROWSERS_PATH：那是进程级环境变量，会连累同进程的其他插件。
+        executable = self._executable()
 
         session = BrowserQrSession(user_key=user_key)
         profile_dir = self._installer.browsers_dir.parent / "browser_profile"
@@ -229,6 +271,7 @@ class BrowserQrLogin:
             try:
                 context = await pw.chromium.launch_persistent_context(
                     str(profile_dir),
+                    executable_path=executable,
                     headless=True,
                     viewport={"width": 1280, "height": 900},
                     user_agent=_UA,

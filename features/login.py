@@ -2,7 +2,8 @@
 
 三条指令各做一件事：
 
-- `ow 安装浏览器`：在插件数据目录装 playwright + Chromium（一次性）
+- `ow 安装浏览器`：先找现成的 Chromium 复用（别的插件装的、系统缓存都行），
+  找不到才在插件数据目录装 playwright + Chromium（一次性）
 - `ow 浏览器状态`：看装没装、装到哪一步
 - `ow 扫码`：出码 → 用户扫码 → 在同一个浏览器里换出 `role_id` + `token`
 
@@ -32,7 +33,7 @@ POLL_INTERVAL = 2.0
 _MAX_REPLY_CHARS = 3500
 
 _INSTALLING_HINT = (
-    "⏳ 正在安装浏览器（约 750 MB，需要几分钟）…\n"
+    "⏳ 正在准备扫码用的浏览器（需要下载时约 750 MB，要几分钟）…\n"
     "装完我会在这里告诉你结果。期间其它指令照常可用。"
 )
 
@@ -136,14 +137,14 @@ async def _watch_browser(plugin, event: AstrMessageEvent, browser, session) -> N
 
 
 async def dashen_install_browser(plugin, event: AstrMessageEvent):
-    """`ow 安装浏览器`：在插件数据目录里装 playwright + Chromium。"""
+    """`ow 安装浏览器`：先复用现成的 Chromium，找不到再装 playwright + Chromium。"""
     installer = getattr(plugin, "browser_installer", None)
     if installer is None:
         yield event.plain_result("❌ 浏览器安装器未初始化，请重载插件后再试")
         return
     if installer.is_ready:
         yield event.plain_result(
-            "✅ 浏览器已经装好了，不用重复装。\n"
+            "✅ 浏览器已经就绪，不用重复装。\n"
             f"状态：{installer.status_text()}\n"
             "直接发「ow 扫码」就能取回凭据。"
         )

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### 变更
+
+- **`/ow 安装浏览器` 先找现成的 Chromium，不再无条件下载 750 MB**：先读当前 playwright 认的 revision，再去别的插件的数据目录（例如 t2i 的 `browsers/`）、`PLAYWRIGHT_BROWSERS_PATH` 与 `~/.cache/ms-playwright` 里找同版本浏览器，命中就直接复用；找不到或版本对不上才下载。启动时改用 `executable_path` 指定浏览器，不再改进程级 `PLAYWRIGHT_BROWSERS_PATH`，避免带偏同进程里其它插件的 playwright
+
 ## v3.2.0 (2026-12-04)
 
 ### 新增
