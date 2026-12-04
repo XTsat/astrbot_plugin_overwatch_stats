@@ -75,11 +75,29 @@ async def dashen_bind(plugin, event: AstrMessageEvent, bnet_id: str):
         if plugin.monitor:
             asyncio.ensure_future(plugin.monitor.record_command(CMD, False))
         return
-    old_bind_id = await plugin._get_user_bind_id(user_id)
+    existing = [a['bnet_id'] for a in await plugin._user_accounts(user_id)]
+    limit = int(getattr(plugin, 'MAX_BIND_ACCOUNTS', 5) or 5)
+    already = new_bind_id in existing
+    if not already and len(existing) >= limit:
+        yield plugin._plain_error_result(
+            event,
+            f'❌ 账号已达上限 {limit} 个。\n'
+            f'先发「ow 账号 删 序号」删掉一个，再绑新的；「ow 账号」可看当前列表。',
+        )
+        if plugin.monitor:
+            asyncio.ensure_future(plugin.monitor.record_command(CMD, False))
+        return
+
     await plugin._set_user_bind_id(user_id, new_bind_id, **_bind_context(plugin, event))
     if plugin.monitor:
         asyncio.ensure_future(plugin.monitor.record_command(CMD, True))
-    if not old_bind_id:
+    total = len(existing) + (0 if already else 1)
+    if not existing:
         yield event.plain_result(f'✅ 绑定成功！关联战网账号【{new_bind_id}】')
+    elif already:
+        yield event.plain_result(f'✅ 已切换到【{new_bind_id}】（你绑过的账号，共 {total} 个）')
     else:
-        yield event.plain_result(f'✅ 更新绑定成功！已将您的战网账号从【{old_bind_id}】更新为【{new_bind_id}】')
+        yield event.plain_result(
+            f'✅ 已新增并切换到【{new_bind_id}】（共 {total} 个账号）\n'
+            f'切换用「ow 账号 序号」，列表用「ow 账号」。'
+        )

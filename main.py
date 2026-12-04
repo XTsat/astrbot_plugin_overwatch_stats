@@ -101,6 +101,7 @@ from astrbot.api.web import request, json_response, error_response, file_respons
 # 拆分后的指令业务逻辑模块（handler 仅作薄封装，具体实现见 features/）
 try:
     from .features import binding as features_binding
+    from .features import account as features_account
     from .features import summary as features_summary
     from .features import players as features_players
     from .features import charts as features_charts
@@ -112,6 +113,7 @@ try:
     from .features import login as features_login
 except ImportError:  # 插件作为顶层模块加载时
     from features import binding as features_binding  # type: ignore[no-redef]
+    from features import account as features_account  # type: ignore[no-redef]
     from features import summary as features_summary  # type: ignore[no-redef]
     from features import players as features_players  # type: ignore[no-redef]
     from features import charts as features_charts  # type: ignore[no-redef]
@@ -2681,6 +2683,7 @@ class OverstatsPlugin(Star):
             (['ow 全部'], self.show_all_commands),
             (['ow 速查'], self.quick_guide_command),
             (['ow 绑定'], self.dashen_bind),
+            (['ow 账号'], self.dashen_account),
             (['ow 扫码'], self.dashen_scan),
             (['ow 安装浏览器'], self.dashen_install_browser),
             (['ow 浏览器状态'], self.dashen_browser_status),
@@ -2974,33 +2977,87 @@ class OverstatsPlugin(Star):
             logger.error(f'[astrbot_plugin_overwatch_stats] 迁移数据失败: {e}')
         return None
 
+    # 一人最多几个账号：防误用，也避免 /ow 账号 列表刷屏（与 GsCore 端保持同一上限）
+    MAX_BIND_ACCOUNTS = 5
+
     @staticmethod
-    def _bind_record_bnet_id(raw: object) -> str:
-        """从绑定记录取战网 ID；兼容旧格式（纯字符串）与新格式（字段字典）。"""
+    def _bind_accounts(raw: object) -> list[dict]:
+        """把任意历史形态的绑定记录归一成账号列表 `[{bnet_id, bound_at, note}]`。
+
+        支持三种形态：纯字符串（最早）、`{bnet_id, bound_at}`（单人版）、
+        `{accounts: [...], active: "昵称#12345"}`（多账号版）。读路径只归一、不改盘。
+        """
         if isinstance(raw, str):
-            return raw.strip()
-        if isinstance(raw, dict):
-            return str(raw.get('bnet_id') or '').strip()
-        return ''
+            bnet = raw.strip()
+            return [{'bnet_id': bnet, 'bound_at': '', 'note': ''}] if bnet else []
+        if not isinstance(raw, dict):
+            return []
+        accs = raw.get('accounts')
+        if isinstance(accs, list):
+            out: list[dict] = []
+            for item in accs:
+                if isinstance(item, str):
+                    bnet = item.strip()
+                    if bnet:
+                        out.append({'bnet_id': bnet, 'bound_at': '', 'note': ''})
+                elif isinstance(item, dict):
+                    bnet = str(item.get('bnet_id') or '').strip()
+                    if bnet:
+                        out.append({
+                            'bnet_id': bnet,
+                            'bound_at': str(item.get('bound_at') or ''),
+                            'note': str(item.get('note') or ''),
+                        })
+            if out:
+                return out
+        bnet = str(raw.get('bnet_id') or '').strip()
+        if not bnet:
+            return []
+        return [{'bnet_id': bnet, 'bound_at': str(raw.get('bound_at') or ''), 'note': ''}]
+
+    @classmethod
+    def _bind_active_account(cls, raw: object) -> dict:
+        """当前使用的账号：`active` 指向的那条，找不到就退回第一条（与 GsCore 一致）。"""
+        accounts = cls._bind_accounts(raw)
+        if not accounts:
+            return {'bnet_id': '', 'bound_at': '', 'note': ''}
+        active = str(raw.get('active') or '').strip() if isinstance(raw, dict) else ''
+        if active:
+            for account in accounts:
+                if account['bnet_id'] == active:
+                    return account
+        return accounts[0]
+
+    @classmethod
+    def _bind_record_bnet_id(cls, raw: object) -> str:
+        """从绑定记录取**当前**战网 ID；兼容旧格式（纯字符串）与单账号字典。"""
+        return str(cls._bind_active_account(raw).get('bnet_id') or '').strip()
 
     @classmethod
     def _bind_record_view(cls, user_id: str, raw: object) -> dict:
         """把一条绑定记录拍平成面板用的行：旧格式缺的字段留空，不报错、不改盘。"""
         rec = raw if isinstance(raw, dict) else {}
+        accounts = cls._bind_accounts(raw)
+        active = cls._bind_active_account(raw)
         return {
             'user_id': str(user_id),
-            'bnet_id': cls._bind_record_bnet_id(raw),
+            'bnet_id': active['bnet_id'],
             'sender_name': str(rec.get('sender_name') or ''),
             'platform': str(rec.get('platform') or ''),
             'bot_id': str(rec.get('bot_id') or ''),
             'group_id': str(rec.get('group_id') or ''),
             'session': str(rec.get('session') or ''),
-            'bound_at': str(rec.get('bound_at') or ''),
+            'bound_at': active['bound_at'],
             'updated_at': str(rec.get('updated_at') or ''),
+            'accounts': [
+                {**account, 'is_active': account['bnet_id'] == active['bnet_id']}
+                for account in accounts
+            ],
         }
 
-    @staticmethod
+    @classmethod
     def _build_bind_record(
+        cls,
         bnet_id: str,
         *,
         sender_name: str = '',
@@ -3012,27 +3069,32 @@ class OverstatsPlugin(Star):
         previous: object = None,
         stamp_first_bind: bool = False,
     ) -> dict:
-        """构造绑定记录。
+        """构造绑定记录：把 `bnet_id` 并进该用户的账号列表并设为当前。
 
-        `bound_at` 是「首次绑定时间」：换绑只更新 `updated_at`，不覆盖它。
-        旧格式（纯字符串）与 CSV 导入都没有时间信息——**不知道就留空**（面板显示「旧记录」），
-        只有 `stamp_first_bind=True`（用户当下真的发指令绑定）才写入此刻。
+        只增不删——已有账号保持原样（含各自的首次绑定时间），新账号追加并激活；
+        `bound_at` 只在「这条账号还没有时间」时写入，用户当下真的发指令绑定才盖上此刻
+        （`stamp_first_bind=True`），导入/拉取资料没有真实时间就留空，不编造。
         """
         now = datetime.now().astimezone().isoformat(timespec='seconds')
         prev = previous if isinstance(previous, dict) else {}
-        final_bound_at = (
-            str(bound_at or '').strip()
-            or str(prev.get('bound_at') or '').strip()
-            or (now if stamp_first_bind else '')
-        )
+        accounts = [dict(account) for account in cls._bind_accounts(previous)]
+        target = next((a for a in accounts if a['bnet_id'] == bnet_id), None)
+        if target is None:
+            target = {'bnet_id': bnet_id, 'bound_at': '', 'note': ''}
+            accounts.append(target)
+        given_bound_at = str(bound_at or '').strip()
+        if given_bound_at:
+            target['bound_at'] = given_bound_at
+        elif not target['bound_at'] and stamp_first_bind:
+            target['bound_at'] = now
         return {
-            'bnet_id': bnet_id,
+            'accounts': accounts,
+            'active': bnet_id,
             'sender_name': sender_name or str(prev.get('sender_name') or ''),
             'platform': platform or str(prev.get('platform') or ''),
             'bot_id': bot_id or str(prev.get('bot_id') or ''),
             'group_id': group_id or str(prev.get('group_id') or ''),
             'session': session or str(prev.get('session') or ''),
-            'bound_at': final_bound_at,
             'updated_at': now,
         }
 
@@ -3074,6 +3136,98 @@ class OverstatsPlugin(Star):
             await self.delete_kv_data(f'bind_{user_id}')
         except Exception as e:
             logger.warning(f'[astrbot_plugin_overwatch_stats] 清理旧绑定 KV 失败: {e}')
+
+    async def _switch_user_account(self, user_id: str, selector: str) -> tuple[dict | None, str]:
+        """切换当前账号：`selector` 可以是 1 起的序号，也可以是战网 ID。返回 (账号, 错误文案)。"""
+        key = str(user_id)
+        async with self.file_lock:
+            binds = self._binds_cache_get_all()
+            raw = binds.get(key)
+            accounts = self._bind_accounts(raw)
+            if not accounts:
+                return None, '你还没有绑定战网账号，先发「ow 绑定 昵称#12345」'
+            selector = str(selector or '').strip()
+            target = None
+            if selector.isdigit():
+                index = int(selector)
+                if 1 <= index <= len(accounts):
+                    target = accounts[index - 1]
+                else:
+                    return None, f'❌ 序号超出范围：你当前有 {len(accounts)} 个账号'
+            else:
+                target = next((a for a in accounts if a['bnet_id'] == selector), None)
+            if target is None:
+                return None, f'❌ 没有这个账号：{selector}'
+            rec = raw if isinstance(raw, dict) else {}
+            binds[key] = {
+                'accounts': accounts,
+                'active': target['bnet_id'],
+                'sender_name': str(rec.get('sender_name') or ''),
+                'platform': str(rec.get('platform') or ''),
+                'bot_id': str(rec.get('bot_id') or ''),
+                'group_id': str(rec.get('group_id') or ''),
+                'session': str(rec.get('session') or ''),
+                'updated_at': datetime.now().astimezone().isoformat(timespec='seconds'),
+            }
+            self._save_binds(binds)
+        try:
+            self._notice_service.invalidate_bind_cache(key)
+        except Exception as e:
+            logger.warning(f'[astrbot_plugin_overwatch_stats] 切换账号后清理提示缓存失败: {e}')
+        return dict(target), ''
+
+    async def _remove_user_account(self, user_id: str, selector: str = '') -> tuple[dict | None, str]:
+        """删掉一个账号（不给 selector 就是当前账号）；删的是当前账号时把剩下的第一个顶上。"""
+        key = str(user_id)
+        async with self.file_lock:
+            binds = self._binds_cache_get_all()
+            raw = binds.get(key)
+            accounts = self._bind_accounts(raw)
+            if not accounts:
+                return None, '你还没有绑定战网账号'
+            selector = str(selector or '').strip()
+            if not selector:
+                target = self._bind_active_account(raw)
+            elif selector.isdigit():
+                index = int(selector)
+                if not 1 <= index <= len(accounts):
+                    return None, f'❌ 序号超出范围：你当前有 {len(accounts)} 个账号'
+                target = accounts[index - 1]
+            else:
+                target = next((a for a in accounts if a['bnet_id'] == selector), None)
+            if target is None:
+                return None, f'❌ 没有这个账号：{selector}'
+            rest = [a for a in accounts if a['bnet_id'] != target['bnet_id']]
+            if not rest:
+                binds.pop(key, None)
+            else:
+                rec = raw if isinstance(raw, dict) else {}
+                active = self._bind_active_account(raw)['bnet_id']
+                binds[key] = {
+                    'accounts': rest,
+                    'active': active if active != target['bnet_id'] else rest[0]['bnet_id'],
+                    'sender_name': str(rec.get('sender_name') or ''),
+                    'platform': str(rec.get('platform') or ''),
+                    'bot_id': str(rec.get('bot_id') or ''),
+                    'group_id': str(rec.get('group_id') or ''),
+                    'session': str(rec.get('session') or ''),
+                    'updated_at': datetime.now().astimezone().isoformat(timespec='seconds'),
+                }
+            self._save_binds(binds)
+        try:
+            self._notice_service.invalidate_bind_cache(key)
+        except Exception as e:
+            logger.warning(f'[astrbot_plugin_overwatch_stats] 删除账号后清理提示缓存失败: {e}')
+        return dict(target), ''
+
+    async def _user_accounts(self, user_id: str) -> list[dict]:
+        """该用户全部账号（带 is_active 标记），按绑定顺序。"""
+        raw = self._binds_cache_get_all().get(str(user_id))
+        active = self._bind_active_account(raw)['bnet_id']
+        return [
+            {**account, 'is_active': account['bnet_id'] == active}
+            for account in self._bind_accounts(raw)
+        ]
 
     async def _get_bnet_id(self, event: AstrMessageEvent, input_id: str='') -> str:
         if input_id and input_id.strip():
@@ -3245,6 +3399,12 @@ class OverstatsPlugin(Star):
     def ow_group(self):
         """群内配置：提示开关与全量消息适配（需群主/群管理员）"""
         pass
+
+    @ow_root.command('账号')
+    async def dashen_account(self, event: AstrMessageEvent, args: str = ''):
+        """账号列表 / 切换 / 删除，格式：ow 账号 [序号 | 删 序号]。"""
+        async for r in features_account.dashen_account(self, event, args):
+            yield r
 
     @ow_root.command('绑定')
     async def dashen_bind(self, event: AstrMessageEvent, bnet_id: str = ''):
@@ -4450,8 +4610,14 @@ Args:
         """
         if not self._ai_enabled():
             return self._ai_disabled_text()
-        bound = await self._get_user_bind_id(str(event.get_sender_id()))
+        user_key = str(event.get_sender_id())
+        bound = await self._get_user_bind_id(user_key)
         if bound:
+            accounts = await self._user_accounts(user_key)
+            if len(accounts) > 1:
+                others = '、'.join(a['bnet_id'] for a in accounts if not a.get('is_active'))
+                return (f'当前绑定的战网账号是【{bound}】，另有 {others}（共 {len(accounts)} 个）。'
+                        f'可以直接让我查当前号的战绩；要换号让用户发「ow 账号 序号」。')
             return f'当前绑定的战网账号是【{bound}】。可以直接让我查这个号的战绩。'
         return '当前还没有绑定战网账号。要查战绩请先绑定，例如「绑定 玩家#12345」。'
 
@@ -4801,15 +4967,21 @@ Args:
                     if raw is None:
                         continue
                     view = self._bind_record_view(user_id, raw)
+                    # 只补当前账号的时间，不动账号列表结构
+                    accounts = self._bind_accounts(raw)
+                    active = view['bnet_id']
+                    for account in accounts:
+                        if account['bnet_id'] == active and patch.get('bound_at'):
+                            account['bound_at'] = patch['bound_at']
                     current[user_id] = self._build_bind_record(
-                        view['bnet_id'],
+                        active,
                         sender_name=patch.get('sender_name', ''),
                         platform=view['platform'] or inst_name,
                         bot_id=view['bot_id'],
                         group_id=patch.get('group_id', ''),
                         session=view['session'],
                         bound_at=view['bound_at'],
-                        previous=raw,
+                        previous={**raw, 'accounts': accounts} if isinstance(raw, dict) else raw,
                         stamp_first_bind=False,
                     )
                 self._save_binds(current)
@@ -4924,6 +5096,7 @@ Args:
                     result['errors'].append(f'第 {line_no} 行战网ID不合法：{bnet_id or "（空）"}')
                     continue
                 existed = user_id in binds
+                # 并入而不是覆盖：CSV 一行 = 该用户的一个账号，原有账号保留，这一行成为当前
                 binds[user_id] = self._build_bind_record(
                     bnet_id,
                     sender_name=values.get('sender_name', ''),

@@ -945,7 +945,9 @@ function renderBindRows(items) {
     const boundAt = row.bound_at ? esc(fmtBindTime(row.bound_at)) : '<span class="caption">旧记录</span>';
     const active = row.last_active_at ? esc(fmtBindTime(row.last_active_at)) : '<span class="caption">无记录</span>';
     return `<tr>
-      <td class="bind-bnet">${esc(row.bnet_id)}</td>
+      <td class="bind-bnet">${esc(row.bnet_id)}${(row.accounts && row.accounts.length > 1)
+        ? `<span class="caption" title="${esc((row.accounts || []).map((a) => a.bnet_id).join("\n"))}"> +${row.accounts.length - 1}</span>`
+        : ""}</td>
       <td>${name}</td>
       <td>${platform}</td>
       <td>${channel}</td>
