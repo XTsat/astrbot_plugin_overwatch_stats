@@ -2,7 +2,7 @@ name: astrbot_plugin_overwatch_stats
 display_name: 守望先锋国服数据查询
 desc: 查询守望先锋国服战绩：绑定战网账号后，群内即可查战绩总结、单局详情、开黑胜率、强度指数、英雄云图、省榜与绝活榜，结果直接生成图片。
 short_desc: 守望先锋国服战绩查询，结果直接出图
-version: v3.3.0
+version: v3.4.0
 author: XTsat
 repo: https://github.com/XTsat/astrbot_plugin_overwatch_stats
 category: game
