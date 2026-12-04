@@ -1,22 +1,25 @@
 """服务端浏览器扫码：在插件自己的无头 Chromium 里完成「扫码 → 登录 → 换 token」。
 
 流程：起无头 Chromium → 打开 ds.163.com → 点登录抓二维码 → 后台轮询扫码状态 →
-用户确认后按站点自己的顺序换登录态（authstatus → qrcodeauth → qrcodeSetCookie →
-整页重载）→ 识别 role_id → 换 token。
+用户确认后按站点自己的顺序换登录态（authstatus → qrcodeauth → qrcodeSetCookie）→
+网页登录初始化（`inf.ds.163.com/v1/web/base/login`）→ 读取战网账号 → 换 token。
 
-**q.reg.163.com 的接口不能走页面 fetch**：那几个扫码接口没有 CORS 放行，页面里调
-只会得到 "Failed to fetch"。这里统一走 `context.request`（与浏览器共享 cookie、
-不受同源策略约束）。少了 qrcodeauth 那一步，后面对 pay-api / token 的请求一律回
-「用户未登录」——扫码看着成功，实际没登录。
+**扫码接口必须走页面 JSONP**：`q.reg.163.com` 没有 CORS 放行，页面里 `fetch` 只会
+得到 "Failed to fetch"；而 `context.request` 又**不会**把 Set-Cookie 写回浏览器
+（实测两边 cookie 不互通），登录 cookie 会丢在请求上下文里。所以这几个接口用
+`<script>` 标签的 JSONP 调——既绕过同源策略，Set-Cookie 也落进浏览器。
+
+**role_id / token 用 `inf.ds.163.com` 的网页接口**（参考 astrbot_plugin_owstats777
+的成熟做法）：确认后先 `web/base/login` 初始化登录态，再 `getRoleBindingListByAppKey`
+读账号、`getReportToken` 换 token。签名是 `sha1(body + csrf)`，直接 `hashlib` 算，
+不需要页面里的 WASM。
 
 **必须伪装自动化标志**：大神页面的签名 WASM 有反自动化分支，`navigator.webdriver`
 为 true 时 `gen_sign` 直接返回固定值（与 body/csrf 无关），token 永远换不出来。
 所以启动时要抹掉 `navigator.webdriver`、并把 UA 里的 `Headless` 换成普通桌面 Chrome。
-伪装后签名才等于 `sha1(body + csrf)`。
 
 **登录态怎么留住**：用 `launch_persistent_context` 把 profile 落在插件数据目录，
-登录 cookie 与设备指纹都留着。用户第一次扫码后，后续再扫码不用重新登录，
-也降低被当成陌生设备而弹验证的概率。
+登录 cookie 与设备指纹都留着。用户第一次扫码后，后续再扫码不用重新登录。
 
 **浏览器从哪来**：不写进程级 `PLAYWRIGHT_BROWSERS_PATH`——同一进程里还有别的插件
 在跑 playwright，改了会一起带偏。安装器会把找到的 Chromium 可执行文件交过来，
@@ -29,7 +32,9 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
+import os
 import re
 import sys
 import time
@@ -44,6 +49,8 @@ if TYPE_CHECKING:  # 只为类型标注，运行期不 import（没装 playwrigh
     from playwright.async_api import BrowserContext, Page, PlaywrightContextManager
 
 DS_HOME = "https://ds.163.com/"
+# 网页接口根域名（role_id / token 都在这上面）
+INFO_API = "https://inf.ds.163.com"
 # 与站点自己的前端保持一致：守望先锋战报接口的 appKey 是 bn
 REPORT_APP_KEY = "bn"
 
@@ -73,87 +80,58 @@ _GRAB_QR_JS = """async () => {
   return '';
 }"""
 
-# 扫码状态与换登录态两个接口都在 q.reg.163.com：页面里 fetch 会被 CORS 拦掉
-# （实测 "Failed to fetch"），所以改走 playwright 的 APIRequestContext——它和
-# 浏览器共享 cookie，但没有跨域限制。
+# 扫码接口（q.reg.163.com）：用 <script> JSONP 调，绕开 CORS 且让 cookie 落进浏览器。
 _QR_STATUS_URL = (
-    "https://q.reg.163.com/qrcode/qrcodeauthstatus?product=godlike_web"
-    "&uuid={uuid}&callback=cb"
+    "https://q.reg.163.com/qrcode/qrcodeauthstatus?product=godlike_web&uuid={uuid}"
 )
 _QR_AUTH_URL = (
-    "https://q.reg.163.com/qrcode/qrcodeauth?product=godlike_web"
-    "&uuid={uuid}&newQrCode=1&callback=cb"
+    "https://q.reg.163.com/qrcode/qrcodeauth?product=godlike_web&uuid={uuid}&newQrCode=1"
 )
 _QR_COOKIE_URL = (
-    "https://q.reg.163.com/qrcode/qrcodeSetCookie?product=godlike_web"
-    "&uuid={uuid}&url=https://ds.163.com&url2=https://ds.163.com&callback=cb"
+    "https://q.reg.163.com/qrcode/qrcodeSetCookie?product=godlike_web&uuid={uuid}"
+    "&url=https://ds.163.com&url2=https://ds.163.com"
 )
 
-# 识别 role_id：充值中心的角色列表（同源页面上 fetch）
-_RESOLVE_ROLE_JS = """async () => {
-  const KEYS = ['role_id','roleId','bind_role_id','appRoleId','roleid'];
-  const pick = (n, d, acc) => {
-    if (!n || d > 6) return acc;
-    if (Array.isArray(n)) { for (const i of n) pick(i, d+1, acc); return acc; }
-    if (typeof n !== 'object') return acc;
-    for (const k of KEYS) {
-      const v = n[k];
-      if (v != null && /^\\d{4,}$/.test(String(v).trim()) && !acc.includes(String(v).trim())) {
-        acc.push(String(v).trim());
-      }
-    }
-    for (const v of Object.values(n)) if (v && typeof v === 'object') pick(v, d+1, acc);
-    return acc;
+# 网页接口：初始化登录态 / 校验 / 战网账号列表 / 换 token
+_WEB_LOGIN_URL = INFO_API + "/v1/web/base/login?csv={version}"
+_USER_INFO_URL = INFO_API + "/v1/web/base/mine/userInfo"
+_ROLE_LIST_URL = INFO_API + "/v1/web/role-web/list/getRoleBindingListByAppKey"
+_TOKEN_URL = INFO_API + "/v1/web/game/report/getReportToken"
+
+# 页面内 JSONP 加载器（回调名由 Python 传进来，避免并发会话撞车）
+_JSONP_JS = """async ({url, cb}) => await new Promise((resolve, reject) => {
+  const script = document.createElement('script');
+  const finish = (ok, value) => {
+    clearTimeout(timer);
+    try { delete window[cb]; } catch (e) {}
+    script.remove();
+    if (ok) resolve(value); else reject(new Error(String(value)));
   };
-  let lastRaw = '';
-  for (const g of ['ld5','bn']) {
-    for (const p of ['channel-role-binding/query','role_list']) {
-      try {
-        const r = await fetch('https://pay-api.ds.163.com/api/self-charge/' + p + '?game_code=' + g,
-                              {credentials: 'include'});
-        const text = await r.text();
-        lastRaw = text.slice(0, 200);
-        let data; try { data = JSON.parse(text); } catch (e) { continue; }
-        const found = pick(data, 0, []);
-        if (found.length) return {ids: found, raw: lastRaw};
-      } catch (e) { lastRaw = 'EXC: ' + e; }
-    }
-  }
-  return {ids: [], raw: lastRaw};
+  const timer = setTimeout(() => finish(false, 'timeout'), 15000);
+  window[cb] = (data) => finish(true, data);
+  script.onerror = () => finish(false, 'script error');
+  script.src = url + '&callback=' + cb;
+  document.head.appendChild(script);
+})"""
+
+# 页面内 fetch（ds.163.com → inf.ds.163.com 有 CORS 放行；自动带上浏览器 cookie）
+_FETCH_JS = """async ({url, method, body, headers}) => {
+  const init = {method: method || 'GET', credentials: 'include'};
+  if (headers) init.headers = headers;
+  if (body !== null && body !== undefined) init.body = body;
+  const resp = await fetch(url, init);
+  const text = await resp.text();
+  return {status: resp.status, text: text.slice(0, 4000)};
 }"""
 
-# 逐个候选换 token：错误 role_id 会被上游拒，只有真换出 token 的才算数
-_FETCH_TOKEN_JS = """async (roleId) => {
-  const ck = n => (document.cookie.split('; ').find(c => c.startsWith(n + '=')) || '')
-    .split('=').slice(1).join('=');
-  if (!ck('GOD_UUID')) return {token: '', roleId: '', raw: 'NOT_LOGGED_IN'};
-  if (!window.sig) return {token: '', roleId: '', raw: 'NO_SIG'};
-  const body = JSON.stringify({appKey: 'bn', roleId: String(roleId), server: '1', source: 1, type: 'yearly'});
-  let s;
-  try { s = JSON.parse((await window.sig.default()).gen_sign(body)); }
-  catch (e) { return {token: '', roleId: '', raw: 'SIGN_FAIL: ' + e}; }
-  const r = await fetch('https://inf.ds.163.com/v1/web/game/report/getReportToken', {
-    method: 'POST', credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json;charset=UTF-8',
-      'GL-ClientType': '61',
-      'GL-DeviceId': localStorage.getItem('ns-client-id')
-        || localStorage.getItem('ds-website-uuid') || '',
-      'GL-Uid': ck('GOD_UUID'),
-      'GL-X-XSRF-TOKEN': ck('GL-XSRF-TOKEN'),
-      'GL-CheckSum': s.sign,
-      'GL-Nonce': String(s.timestamp),
-    },
-    body,
-  });
-  const text = await r.text();
-  try {
-    const j = JSON.parse(text);
-    return {token: (j.result || {}).token || '', roleId: (j.result || {}).roleId || '', raw: text.slice(0, 200)};
-  } catch (e) {
-    return {token: '', roleId: '', raw: text.slice(0, 200)};
-  }
-}"""
+_DEVICE_ID_JS = (
+    "() => localStorage.getItem('ns-client-id') "
+    "|| localStorage.getItem('ds-website-uuid') || ''"
+)
+_SIGNER_VERSION_JS = (
+    "async () => { try { return String((await window.sig.default()).get_version()); }"
+    " catch (e) { return '1'; } }"
+)
 
 
 class BrowserUnavailable(Exception):
@@ -192,15 +170,20 @@ class BrowserQrSession:
         }
 
 
-def _parse_jsonp(text: str) -> dict[str, object]:
-    """解析 `cb({...})` 形式的 JSONP；不是 JSONP 就当纯 JSON 再试一次。"""
-    match = re.match(r"^[^(]*\((.*)\)\s*$", text or "", re.S)
-    payload = match.group(1) if match else (text or "")
+def _json_dict(text: str) -> dict[str, object]:
+    """把上游返回的 JSON 文本转成 dict（解析失败给空 dict）。"""
     try:
-        data = json.loads(payload)
-    except ValueError:
-        return {"retCode": "ERR"}
-    return data if isinstance(data, dict) else {"retCode": "ERR"}
+        data = json.loads(text)
+    except (TypeError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _code(payload: dict[str, object]) -> int:
+    try:
+        return int(payload.get("code") or 0)
+    except (TypeError, ValueError):
+        return 0
 
 
 def _extract_uuid(url: str) -> str:
@@ -250,6 +233,220 @@ class BrowserQrLogin:
                 sys.path.insert(0, str(site_path))
             from playwright.async_api import async_playwright
             return async_playwright
+
+    # ── 内部：页面上的小工具 ─────────────────────────────────
+
+    async def _jsonp(self, page: "Page", url: str) -> dict[str, object]:
+        """在页面里用 <script> 发一次 JSONP；失败返回 retCode=ERR。"""
+        cb = f"__ow_cb_{os.urandom(4).hex()}"
+        try:
+            data = await page.evaluate(_JSONP_JS, {"url": url, "cb": cb})
+        except Exception as exc:
+            logger.debug(f"[astrbot_plugin_overwatch_stats] JSONP 请求失败: {exc}")
+            return {"retCode": "ERR"}
+        return data if isinstance(data, dict) else {"retCode": "ERR"}
+
+    async def _fetch(
+        self,
+        page: "Page",
+        url: str,
+        *,
+        method: str = "GET",
+        body: str | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> tuple[int, str]:
+        """在页面里 fetch 一次（同源/放行的跨域），返回 (HTTP 状态, 文本)。"""
+        try:
+            result = await page.evaluate(
+                _FETCH_JS,
+                {"url": url, "method": method, "body": body, "headers": headers},
+            )
+        except Exception as exc:
+            logger.debug(f"[astrbot_plugin_overwatch_stats] 页面请求失败: {exc}")
+            return 0, ""
+        if not isinstance(result, dict):
+            return 0, ""
+        return int(result.get("status") or 0), str(result.get("text") or "")
+
+    async def _cookies(self, context: "BrowserContext") -> dict[str, str]:
+        try:
+            items = await context.cookies(DS_HOME)
+        except Exception as exc:
+            logger.debug(f"[astrbot_plugin_overwatch_stats] 读取 cookie 失败: {exc}")
+            return {}
+        return {str(c.get("name")): str(c.get("value")) for c in items}
+
+    async def _device_id(self, page: "Page") -> str:
+        try:
+            return str(await page.evaluate(_DEVICE_ID_JS) or "")
+        except Exception:
+            return ""
+
+    async def _signer_version(self, page: "Page") -> str:
+        try:
+            return str(await page.evaluate(_SIGNER_VERSION_JS) or "1")
+        except Exception:
+            return "1"
+
+    @staticmethod
+    def _base_headers(cookies: dict[str, str], device_id: str) -> dict[str, str]:
+        """网页接口公共请求头（Origin/Referer 由浏览器自动带，JS 不能设）。"""
+        return {
+            "Accept": "application/json, text/plain, */*",
+            "GL-ClientType": "61",
+            "GL-DeviceId": device_id,
+            "GL-Uid": cookies.get("GOD_UUID", ""),
+            "GL-X-XSRF-TOKEN": cookies.get("GL-XSRF-TOKEN", ""),
+        }
+
+    @classmethod
+    def _signed_headers(
+        cls,
+        cookies: dict[str, str],
+        device_id: str,
+        body: str,
+    ) -> dict[str, str]:
+        """带 GL-CheckSum 的请求头：签名就是 sha1(body + csrf)，纯本地算。"""
+        csrf = cookies.get("GL-XSRF-TOKEN", "")
+        headers = cls._base_headers(cookies, device_id)
+        headers["Content-Type"] = "application/json;charset=UTF-8"
+        headers["GL-CheckSum"] = hashlib.sha1((body + csrf).encode("utf-8")).hexdigest()
+        headers["GL-Nonce"] = str(int(time.time() * 1000))
+        return headers
+
+    # ── 内部：登录态与凭据 ───────────────────────────────────
+
+    async def _ensure_web_login(self, page: "Page", context: "BrowserContext") -> tuple[bool, str]:
+        """确认扫码后把网页登录态建起来（userInfo 200 就算成功）。"""
+        cookies = await self._cookies(context)
+        device_id = await self._device_id(page)
+        status, text = await self._fetch(
+            page, _USER_INFO_URL, headers=self._base_headers(cookies, device_id)
+        )
+        if _code(_json_dict(text)) == 200:
+            return True, ""
+
+        csrf = cookies.get("GL-XSRF-TOKEN", "")
+        if not csrf:
+            return False, "浏览器里没有 csrf cookie"
+        body = "null"
+        version = await self._signer_version(page)
+        status, text = await self._fetch(
+            page,
+            _WEB_LOGIN_URL.format(version=version),
+            method="POST",
+            body=body,
+            headers=self._signed_headers(cookies, device_id, body),
+        )
+        payload = _json_dict(text)
+        code = _code(payload)
+        if code != 200:
+            message = str(payload.get("errmsg") or payload.get("message") or "")[:120]
+            logger.warning(
+                f"[astrbot_plugin_overwatch_stats] 网页登录初始化失败 code={code} msg={message}"
+            )
+            return False, f"{message}（{code}）" if message else f"网页登录初始化失败（{code or '无响应'}）"
+
+        result = payload.get("result")
+        result = result if isinstance(result, dict) else {}
+        cst = str(result.get("cst") or "")
+        try:
+            server_ts = int(result.get("timestamp") or 0)
+        except (TypeError, ValueError):
+            server_ts = 0
+        if cst and server_ts > 0:
+            try:
+                await context.add_cookies(
+                    [
+                        {"name": "cst", "value": cst, "domain": ".ds.163.com", "path": "/"},
+                        {
+                            "name": "time_diff",
+                            "value": str(int(time.time() * 1000) - server_ts),
+                            "domain": ".ds.163.com",
+                            "path": "/",
+                        },
+                    ]
+                )
+            except Exception as exc:
+                logger.debug(f"[astrbot_plugin_overwatch_stats] 写 cst 失败: {exc}")
+        logger.info("[astrbot_plugin_overwatch_stats] 网页登录态初始化成功")
+        return True, ""
+
+    async def _fetch_roles(
+        self,
+        page: "Page",
+        context: "BrowserContext",
+    ) -> tuple[list[tuple[int, str]], str]:
+        """读这个账号绑定的战网角色（appRoleDto.roleId）。"""
+        cookies = await self._cookies(context)
+        device_id = await self._device_id(page)
+        body = json.dumps({"appKey": REPORT_APP_KEY}, separators=(",", ":"))
+        status, text = await self._fetch(
+            page,
+            _ROLE_LIST_URL,
+            method="POST",
+            body=body,
+            headers=self._signed_headers(cookies, device_id, body),
+        )
+        payload = _json_dict(text)
+        code = _code(payload)
+        if code != 200:
+            message = str(payload.get("errmsg") or payload.get("message") or "")[:120]
+            logger.warning(
+                f"[astrbot_plugin_overwatch_stats] 读取战网账号失败 code={code} msg={message}"
+            )
+            return [], message or f"读取战网账号失败（{code or '无响应'}）"
+
+        raw_roles = payload.get("result")
+        roles: list[tuple[int, str]] = []
+        if isinstance(raw_roles, list):
+            for raw in raw_roles[:30]:
+                if not isinstance(raw, dict):
+                    continue
+                app = raw.get("appRoleDto")
+                app = app if isinstance(app, dict) else raw
+                role_text = str(app.get("roleId") or app.get("role_id") or "").strip()
+                if not re.fullmatch(r"[0-9]{1,20}", role_text) or int(role_text) <= 0:
+                    continue
+                if any(role_text == str(existing) for existing, _name in roles):
+                    continue
+                name = str(
+                    app.get("nick") or app.get("name") or app.get("roleName") or "战网账号"
+                ).strip()[:40]
+                roles.append((int(role_text), name or "战网账号"))
+        return roles, ""
+
+    async def _fetch_token(
+        self,
+        page: "Page",
+        context: "BrowserContext",
+        role_id: int,
+    ) -> tuple[str, str]:
+        """用网页登录态换 report token；返回 (token, 上游原文)。"""
+        cookies = await self._cookies(context)
+        device_id = await self._device_id(page)
+        body = json.dumps(
+            {
+                "appKey": REPORT_APP_KEY,
+                "roleId": str(role_id),
+                "server": "1",
+                "source": 1,
+                "type": "yearly",
+            },
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+        status, text = await self._fetch(
+            page,
+            _TOKEN_URL,
+            method="POST",
+            body=body,
+            headers=self._signed_headers(cookies, device_id, body),
+        )
+        payload = _json_dict(text)
+        result = payload.get("result")
+        result = result if isinstance(result, dict) else {}
+        return str(result.get("token") or ""), text[:200]
 
     # ── 内部：在浏览器里跑完整流程 ────────────────────────────
 
@@ -318,7 +515,6 @@ class BrowserQrLogin:
                     raise BrowserLoginFailed("二维码图片是空的")
 
                 # 后台任务负责轮询与换 token，指令层只拿二维码。
-                # 存进会话，便于上层取消时一并收掉（否则浏览器进程要等 3 分钟超时）。
                 session.task = asyncio.create_task(self._watch(page, context, session, pw))
                 return session
             except BrowserLoginFailed:
@@ -340,67 +536,25 @@ class BrowserQrLogin:
         except Exception:
             pass
 
-    async def _request_jsonp(
-        self,
-        context: "BrowserContext",
-        template: str,
-        uuid: str,
-        *,
-        timeout: float,
-        what: str,
-    ) -> dict[str, object]:
-        """发一次 JSONP 请求；网络错误一律当「没结果」，由调用方决定还要不要等。"""
-        try:
-            resp = await context.request.get(template.format(uuid=uuid), timeout=timeout)
-            if resp.status != 200:
-                return {"retCode": "ERR"}
-            return _parse_jsonp(await resp.text())
-        except Exception as exc:
-            logger.debug(f"[astrbot_plugin_overwatch_stats] {what}失败: {exc}")
-            return {"retCode": "ERR"}
-
-    async def _poll_status(self, context: "BrowserContext", uuid: str) -> dict[str, object]:
-        """问一次扫码状态（408 未扫 / 400、409 已扫 / 200 已确认）。"""
-        return await self._request_jsonp(
-            context, _QR_STATUS_URL, uuid, timeout=15000, what="轮询扫码状态"
-        )
-
-    async def _wait_auth(
-        self,
-        context: "BrowserContext",
-        uuid: str,
-        deadline: float,
-    ) -> dict[str, object]:
-        """确认后走 qrcodeauth——站点自己的前端也是这步才真正下发登录 cookie。
-
-        少了它，qrcodeSetCookie 之后接口仍然回「用户未登录」，role_id 自然找不到。
-        408 / 409 表示还在等确认，其它返回码直接交给调用方判定。
-        """
+    async def _wait_auth(self, page: "Page", uuid: str, deadline: float) -> dict[str, object]:
+        """确认后走 qrcodeauth——这一步才会真正下发登录 cookie。"""
         last: dict[str, object] = {"retCode": "TIMEOUT"}
         while time.time() < deadline:
-            state = await self._request_jsonp(
-                context, _QR_AUTH_URL, uuid, timeout=15000, what="换取登录态"
-            )
+            state = await self._jsonp(page, _QR_AUTH_URL.format(uuid=uuid))
             last = state
             if str(state.get("retCode") or "") not in ("408", "409"):
                 return state
             await asyncio.sleep(2)
         return last
 
-    async def _set_login_cookie(self, context: "BrowserContext", uuid: str) -> dict[str, object]:
-        """确认后写登录 cookie：返回的 Set-Cookie 会进浏览器共享的 cookie 库。"""
-        return await self._request_jsonp(
-            context, _QR_COOKIE_URL, uuid, timeout=20000, what="写入登录态"
-        )
-
     async def _watch(self, page: "Page", context, session: BrowserQrSession, pw) -> None:
         """轮询扫码状态；确认后在同一个浏览器里换 token。"""
         deadline = time.time() + 180
         try:
+            auth: dict[str, object] | None = None
             while time.time() < deadline:
                 await asyncio.sleep(2)
-                state = await self._poll_status(context, session.uuid)
-
+                state = await self._jsonp(page, _QR_STATUS_URL.format(uuid=session.uuid))
                 code = str(state.get("retCode") or "")
                 if code == "200":
                     break
@@ -413,13 +567,11 @@ class BrowserQrLogin:
                         session.status = "scanned"
                         session.message = "已扫码，请在手机上确认登录"
                         logger.info("[astrbot_plugin_overwatch_stats] 二维码已被扫描")
-                    # 站点前端确认后也可能只停在 409：顺带探一次 qrcodeauth，
-                    # 它回 200 就说明登录态已经能换了，别再死等 authstatus 的 200。
-                    auth_probe = await self._request_jsonp(
-                        context, _QR_AUTH_URL, session.uuid,
-                        timeout=10000, what="试探登录态",
-                    )
-                    if str(auth_probe.get("retCode") or "") == "200":
+                    # 确认后 authstatus 有时停在 409：顺带探一次 qrcodeauth，
+                    # 它回 200 就说明登录态可以换了，不必死等。
+                    probe = await self._jsonp(page, _QR_AUTH_URL.format(uuid=session.uuid))
+                    if str(probe.get("retCode") or "") == "200":
+                        auth = probe
                         break
             else:
                 session.status = "expired"
@@ -427,23 +579,22 @@ class BrowserQrLogin:
                 return
 
             # ── 已确认：按站点自己的顺序换登录态 ──
-            # authstatus(200) → qrcodeauth(200) → qrcodeSetCookie(200) → 整页重载。
             session.message = "已确认，正在换登录态…"
-            auth_deadline = max(deadline, time.time() + 30)
-            auth = await self._wait_auth(context, session.uuid, auth_deadline)
-            auth_code = str(auth.get("retCode") or "")
-            if auth_code != "200":
-                logger.warning(
-                    f"[astrbot_plugin_overwatch_stats] qrcodeauth 返回 {auth}"
-                )
-                shown = "等待超时" if auth_code in ("", "ERR", "TIMEOUT") else auth_code
+            if auth is None:
+                auth = await self._wait_auth(page, session.uuid, max(deadline, time.time() + 30))
+            if str(auth.get("retCode") or "") != "200":
+                code = str(auth.get("retCode") or "TIMEOUT")
+                shown = "等待超时" if code in ("", "ERR", "TIMEOUT") else code
+                logger.warning(f"[astrbot_plugin_overwatch_stats] qrcodeauth 返回 {auth}")
                 session.status = "failed"
-                session.message = (
-                    f"扫码确认了，但换登录态失败（{shown}）。重发「ow 扫码」再试一次"
-                )
+                session.message = f"扫码确认了，但换登录态失败（{shown}）。重发「ow 扫码」再试一次"
                 return
 
-            cookie_state = await self._set_login_cookie(context, session.uuid)
+            logger.info(
+                f"[astrbot_plugin_overwatch_stats] qrcodeauth 通过，返回字段："
+                f"{','.join(sorted(str(k) for k in auth.keys()))[:200]}"
+            )
+            cookie_state = await self._jsonp(page, _QR_COOKIE_URL.format(uuid=session.uuid))
             logger.info(
                 f"[astrbot_plugin_overwatch_stats] 登录态已换："
                 f"qrcodeSetCookie={cookie_state.get('retCode') or '无响应'}"
@@ -455,73 +606,36 @@ class BrowserQrLogin:
             except Exception as exc:
                 logger.debug(f"[astrbot_plugin_overwatch_stats] 重载页面失败: {exc}")
 
-            # 识别 role_id：登录态生效可能慢半拍，给三次机会
-            candidates: list[int] = []
-            last_raw = ""
-            for attempt in range(3):
-                try:
-                    resolved = await page.evaluate(_RESOLVE_ROLE_JS)
-                except Exception as exc:
-                    logger.debug(f"[astrbot_plugin_overwatch_stats] 识别 role_id 异常: {exc}")
-                    resolved = {}
-                last_raw = str(resolved.get("raw") or "")
-                for item in resolved.get("ids") or []:
-                    try:
-                        value = int(str(item))
-                    except (TypeError, ValueError):
-                        continue
-                    if value > 0 and value not in candidates:
-                        candidates.append(value)
-                if candidates:
-                    break
-                if attempt < 2:
-                    await page.wait_for_timeout(2000)
-
-            if not candidates:
+            ok, error = await self._ensure_web_login(page, context)
+            if not ok:
                 session.status = "failed"
-                if "未登录" in last_raw or '"code":410' in last_raw or '"code": 410' in last_raw:
-                    session.message = (
-                        "扫码确认了，但浏览器里的登录态没建立起来（接口回「用户未登录」）。"
-                        "重发「ow 扫码」再试一次"
-                    )
-                else:
-                    session.message = (
-                        "扫码成功但没能识别到 role_id。可能没绑定战网，"
-                        "或者登录态没建立起来——重发「ow 扫码」再试一次"
-                    )
+                session.message = (
+                    f"扫码确认了，但登录态没建立起来：{error}。重发「ow 扫码」再试一次"
+                )
                 return
 
-            # 逐个候选换 token
+            roles, error = await self._fetch_roles(page, context)
+            if not roles:
+                session.status = "failed"
+                session.message = error or "这个账号还没绑定战网角色，先到大神里绑一下"
+                return
+
             last_raw = ""
-            for candidate in candidates:
-                try:
-                    result = await page.evaluate(_FETCH_TOKEN_JS, candidate)
-                except Exception as exc:
-                    last_raw = f"EXCEPTION: {exc}"
-                    continue
-                token = str(result.get("token") or "")
-                last_raw = str(result.get("raw") or "")
+            for role_id, _name in roles:
+                token, last_raw = await self._fetch_token(page, context, role_id)
                 if token:
                     session.token = token
-                    try:
-                        session.role_id = int(str(result.get("roleId") or candidate))
-                    except (TypeError, ValueError):
-                        session.role_id = candidate
+                    session.role_id = role_id
                     session.status = "done"
                     session.message = "登录成功"
                     logger.info(
-                        f"[astrbot_plugin_overwatch_stats] 浏览器扫码换到 token: role_id={session.role_id}"
+                        f"[astrbot_plugin_overwatch_stats] 浏览器扫码换到 token: role_id={role_id}"
                     )
                     return
 
-            session.role_id = candidates[0]
+            session.role_id = roles[0][0]
             session.status = "failed"
-            if "NOT_LOGGED_IN" in last_raw:
-                session.message = "扫码确认了但登录态没建立起来，请重发「ow 扫码」再试"
-            elif "NO_SIG" in last_raw:
-                session.message = "页面里没有签名模块，请重发「ow 扫码」再试"
-            else:
-                session.message = f"换 token 失败，上游返回：{last_raw[:120] or '（无响应）'}"
+            session.message = f"换 token 失败，上游返回：{last_raw or '（无响应）'}"
         except asyncio.CancelledError:
             raise
         except Exception as exc:
@@ -540,4 +654,3 @@ class BrowserQrLogin:
                 await task
             except (asyncio.CancelledError, Exception):
                 pass
-

@@ -213,6 +213,65 @@ class DeployManager:
         """
         return config_writer.collect_accounts(self._config)
 
+    async def save_dashen_account(self, role_id: int, token: str, name: str = "") -> bool:
+        """把扫码拿到的大神账号写回配置（同 role_id 覆盖）。
+
+        扫码成功后自动落盘，聊天里就不用再把 token 发给用户。
+        """
+        try:
+            role = int(role_id)
+        except (TypeError, ValueError):
+            return False
+        secret = str(token or "").strip()
+        if role <= 0 or not secret:
+            return False
+
+        accounts = [
+            dict(acc) for acc in (self._config.get("dashen_accounts") or []) if isinstance(acc, dict)
+        ]
+        label = str(name or "").strip() or f"账号{role}"
+        replaced = False
+        for acc in accounts:
+            try:
+                same = int(acc.get("role_id", 0)) == role
+            except (TypeError, ValueError):
+                same = False
+            if same:
+                acc["role_id"] = role
+                acc["token"] = secret
+                acc["name"] = str(acc.get("name") or label)
+                replaced = True
+                break
+        if not replaced:
+            accounts.append({"name": label, "role_id": role, "token": secret})
+
+        group = self._config_group_for("dashen_accounts")
+        target = group if isinstance(group, dict) else self._raw_config
+        if not isinstance(target, dict):
+            return False
+        target["dashen_accounts"] = accounts
+        self._config["dashen_accounts"] = accounts
+
+        raw = self._raw_config
+        saver_async = getattr(raw, "save_config_async", None)
+        saver_sync = getattr(raw, "save_config", None)
+        async with self._config_write_lock:
+            try:
+                if callable(saver_async):
+                    await saver_async()
+                elif callable(saver_sync):
+                    saver_sync()
+                else:
+                    return False
+            except (OSError, TypeError, ValueError) as e:
+                logger.warning(f"[astrbot_plugin_overwatch_stats] 保存大神账号失败: {e}")
+                return False
+        logger.info(
+            f"[astrbot_plugin_overwatch_stats] 大神账号已写入配置: role_id={role} "
+            f"{'（覆盖）' if replaced else '（新增）'}"
+        )
+        return True
+
     @property
     def is_backend_ready(self) -> bool:
         """auto 模式下后端是否已安装并正在运行（轻量检查，不发起 git/HTTP）。"""

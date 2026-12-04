@@ -7,7 +7,8 @@
 - `ow 浏览器状态`：看装没装、装到哪一步
 - `ow 扫码`：出码 → 用户扫码 → 在同一个浏览器里换出 `role_id` + `token`
 
-没装浏览器时 `ow 扫码` 会直接引导去装。`token` 是凭据，群里只回脱敏值。
+没装浏览器时 `ow 扫码` 会直接引导去装。扫码成功后账号直接写进「基础 → 大神账号」
+配置，聊天里只回一句「登录成功」——凭据不出现在会话里。
 """
 
 from __future__ import annotations
@@ -18,10 +19,8 @@ from astrbot.api import logger
 from astrbot.api.event import AstrMessageEvent
 
 try:  # 插件可能以顶层模块形式被加载，两套导入都要留
-    from ..core.domain.dashen_login import mask_token
     from ..core.service import BrowserLoginFailed, BrowserUnavailable
 except ImportError:  # pragma: no cover - 顶层加载兜底
-    from core.domain.dashen_login import mask_token  # type: ignore[no-redef]
     from core.service import (  # type: ignore[no-redef]
         BrowserLoginFailed,
         BrowserUnavailable,
@@ -47,14 +46,6 @@ def _text(plugin, event: AstrMessageEvent, text: str) -> str:
         "⚠️ 这段内容太长，整条发出来会被平台截断。\n"
         "请改用插件文档里的同一份说明：docs/Faststart.md。"
     )
-
-
-def _in_group(plugin, event: AstrMessageEvent) -> bool:
-    """当前消息是否来自群聊。取不到群号就当私聊（宁可多发，不要吞掉结果）。"""
-    try:
-        return bool(plugin._get_group_id(event))
-    except Exception:
-        return False
 
 
 def _login_tasks(plugin) -> dict:
@@ -86,38 +77,35 @@ async def _push(plugin, event: AstrMessageEvent, text: str) -> None:
         logger.warning(f"[astrbot_plugin_overwatch_stats] 扫码结果推送失败: {exc}")
 
 
+async def _save_scan_account(plugin, session) -> bool:
+    """把扫码拿到的账号写进「基础 → 大神账号」（同 role_id 覆盖）。"""
+    manager = getattr(plugin, "deploy_manager", None)
+    saver = getattr(manager, "save_dashen_account", None)
+    if not callable(saver):
+        return False
+    try:
+        return bool(await saver(session.role_id, session.token))
+    except Exception as exc:
+        logger.warning(f"[astrbot_plugin_overwatch_stats] 扫码账号写盘失败: {exc}")
+        return False
+
+
 async def _watch_browser(plugin, event: AstrMessageEvent, browser, session) -> None:
     """盯浏览器扫码会话，把状态变化与最终凭据推给用户。"""
     try:
-        last_status = session.status
         while not session.finished:
             await asyncio.sleep(POLL_INTERVAL)
-            if session.status != last_status:
-                last_status = session.status
-                if session.status == "scanned":
-                    await _push(plugin, event, "📱 已扫码，请在手机上点「确认登录」")
 
         if session.status == "done" and session.token:
-            rid = session.role_id
-            # token 是凭据：群里只回脱敏值，完整值让用户私聊取，
-            # 否则整群人都能看到并能拿去查数据。
-            if _in_group(plugin, event):
-                await _push(
-                    plugin,
-                    event,
-                    f"✅ 登录成功，role_id：`{rid}`\n"
-                    f"token 已取到（`{mask_token(session.token)}`），"
-                    "但这是凭据，不在群里发全文——私聊我发「ow 扫码」再扫一次。",
-                )
+            # 凭据直接写进配置，聊天里只回一句「登录成功」，不把 token 发出来。
+            saved = await _save_scan_account(plugin, session)
+            if saved:
+                await _push(plugin, event, "✅ 登录成功")
             else:
                 await _push(
                     plugin,
                     event,
-                    f"✅ 登录成功，账号和 token 都取回来了\n"
-                    f"role_id：`{rid}`\n"
-                    f"token：`{session.token}`\n\n"
-                    "把下面这一行粘进「基础 → 账号批量导入」保存即可：\n"
-                    f"`账号{rid},{rid},{session.token}`",
+                    "✅ 登录成功，但账号没能写进配置，请重发「ow 扫码」或到「基础 → 大神账号」检查",
                 )
         else:
             await _push(
