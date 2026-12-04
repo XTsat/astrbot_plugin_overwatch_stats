@@ -20,6 +20,7 @@
 | `.gitignore` | 可选 | Git 忽略规则 |
 | `.astrbot-plugin/` | 可选 | i18n 目录（`i18n/<locale>.json`） |
 | `views/` | 可选 | WebUI 视图（原生 JS + bridge，见 [`views.md`](views.md)） |
+| `agent-docs/` | ✅ | **模板细则页**（随模板复制而来，不是项目文档）；项目自己的额外文档另放 `docs/` |
 
 ## 项目结构
 
@@ -92,7 +93,9 @@ astrbot_plugin_overwatch_stats/
 ├── README.md
 ├── LICENSE
 ├── logo.png
-└── AGENTS.md / docs/        # 本规范入口与细则页
+├── AGENTS.md                # 本规范入口
+├── agent-docs/              # 模板细则页（随模板复制而来，不是项目文档）
+└── docs/                    # 项目自己的文档（当前只有 Faststart.md：怎么拿 role_id 和 token）
 ```
 
 与模板标准形态的差异：
