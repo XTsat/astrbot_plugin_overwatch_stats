@@ -927,7 +927,7 @@ function renderBindRows(items) {
   const tbody = document.getElementById("bind-rows");
   if (!tbody) return;
   if (!items || !items.length) {
-    tbody.innerHTML = '<tr><td class="muted" colspan="9">还没有匹配的绑定记录。</td></tr>';
+    tbody.innerHTML = '<tr><td class="muted" colspan="10">还没有匹配的绑定记录。</td></tr>';
     return;
   }
   tbody.innerHTML = items.map((row) => {
@@ -943,6 +943,7 @@ function renderBindRows(items) {
     const isPrivate = !row.group_id && /friend/i.test(session);
     const group = row.group_id ? esc(row.group_id) : `<span class="caption">${isPrivate ? "私聊" : "未记录"}</span>`;
     const boundAt = row.bound_at ? esc(fmtBindTime(row.bound_at)) : '<span class="caption">旧记录</span>';
+    const updatedAt = row.updated_at ? esc(fmtBindTime(row.updated_at)) : '<span class="caption">—</span>';
     const active = row.last_active_at ? esc(fmtBindTime(row.last_active_at)) : '<span class="caption">无记录</span>';
     return `<tr>
       <td class="bind-bnet">${esc(row.bnet_id)}${(row.accounts && row.accounts.length > 1)
@@ -954,6 +955,7 @@ function renderBindRows(items) {
       <td>${group}</td>
       <td class="bind-mono">${esc(row.user_id)}</td>
       <td>${boundAt}</td>
+      <td>${updatedAt}</td>
       <td>${active}</td>
       <td class="num">${esc(row.cmd_count ?? 0)}</td>
     </tr>`;

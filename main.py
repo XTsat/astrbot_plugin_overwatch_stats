@@ -1667,10 +1667,10 @@ class OverstatsPlugin(Star):
                 pass
             else:
                 return (self._maintenance_state.get('content', '系统维护中'), None, True)
-        if self._progress_style == 'none':
-            return (None, None, False)
-        if self._should_skip_status_prompt_for(event):
-            return (None, None, False)
+        # 即使不发中间提示，也要把发送者 ID 带回去：监控的「查询次数/最近活跃」靠它归属到人。
+        if self._progress_style == 'none' or self._should_skip_status_prompt_for(event):
+            sender_id = await self._event_sender_id(event)
+            return (None, (None, False, None, False, sender_id), False)
         need_release = False
         if not self._is_group_message(event):
             text = self._button_status_prompt() if self._progress_style == 'button' else base_text
@@ -4973,7 +4973,7 @@ Args:
                     for account in accounts:
                         if account['bnet_id'] == active and patch.get('bound_at'):
                             account['bound_at'] = patch['bound_at']
-                    current[user_id] = self._build_bind_record(
+                    rebuilt = self._build_bind_record(
                         active,
                         sender_name=patch.get('sender_name', ''),
                         platform=view['platform'] or inst_name,
@@ -4984,6 +4984,9 @@ Args:
                         previous={**raw, 'accounts': accounts} if isinstance(raw, dict) else raw,
                         stamp_first_bind=False,
                     )
+                    # 拉取资料只是补字段，不算「绑定更新」：保留原 updated_at
+                    rebuilt['updated_at'] = view['updated_at'] or rebuilt['updated_at']
+                    current[user_id] = rebuilt
                 self._save_binds(current)
             try:
                 self._notice_service.invalidate_bind_cache('')
