@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### 修复
+
+- **`/ow 扫码` 扫完没反应、或提示「没能识别到 role_id」**：扫码状态轮询和换登录态原本在页面里用 `fetch` 调 `q.reg.163.com`，被跨域拦住（`Failed to fetch`），浏览器里始终没真正登录。现在改走 playwright 的共享 HTTP 通道，并按站点自己的顺序补上 `qrcodeauth` 这一步（确认 → 换登录态 → 写 cookie → 重载），扫完才能拿到登录态
+
 ### 变更
 
 - **扫码先复用现成的 Chromium，不再无条件下载 750 MB**：先读当前 playwright 认的 revision，再去别的插件的数据目录（例如 t2i 的 `browsers/`）、`PLAYWRIGHT_BROWSERS_PATH` 与 `~/.cache/ms-playwright` 找现成浏览器；版本一致直接复用，版本不一致也先拿来试，扫码跑不通才引导安装。只有「插件自己的浏览器已就绪」时 `/ow 安装浏览器` 才短路，复用的那套不会拦着下载。启动改用 `executable_path` 指定浏览器，不再改进程级 `PLAYWRIGHT_BROWSERS_PATH`，避免带偏同进程里其它插件的 playwright

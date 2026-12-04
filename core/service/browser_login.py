@@ -1,7 +1,13 @@
 """服务端浏览器扫码：在插件自己的无头 Chromium 里完成「扫码 → 登录 → 换 token」。
 
 流程：起无头 Chromium → 打开 ds.163.com → 点登录抓二维码 → 后台轮询扫码状态 →
-用户确认后在同一个浏览器里换出登录态、识别 role_id、换 token。
+用户确认后按站点自己的顺序换登录态（authstatus → qrcodeauth → qrcodeSetCookie →
+整页重载）→ 识别 role_id → 换 token。
+
+**q.reg.163.com 的接口不能走页面 fetch**：那几个扫码接口没有 CORS 放行，页面里调
+只会得到 "Failed to fetch"。这里统一走 `context.request`（与浏览器共享 cookie、
+不受同源策略约束）。少了 qrcodeauth 那一步，后面对 pay-api / token 的请求一律回
+「用户未登录」——扫码看着成功，实际没登录。
 
 **必须伪装自动化标志**：大神页面的签名 WASM 有反自动化分支，`navigator.webdriver`
 为 true 时 `gen_sign` 直接返回固定值（与 body/csrf 无关），token 永远换不出来。
@@ -23,6 +29,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 import sys
 import time
@@ -66,34 +73,21 @@ _GRAB_QR_JS = """async () => {
   return '';
 }"""
 
-# 轮询扫码状态（用 fetch；同源请求，页面里没有 CORS 问题）
-_POLL_JS = """async (uuid) => {
-  const r = await fetch('https://q.reg.163.com/qrcode/qrcodeauthstatus?product=godlike_web&uuid='
-    + encodeURIComponent(uuid) + '&callback=cb');
-  const t = await r.text();
-  const m = t.match(/^[^(]*\\((.*)\\)\\s*$/s);
-  try { return JSON.parse(m ? m[1] : t); } catch (e) { return {retCode: 'ERR'}; }
-}"""
-
-# 确认后用同一浏览器换登录态
-_SET_COOKIE_JS = """async (uuid) => {
-  const r = await fetch('https://q.reg.163.com/qrcode/qrcodeSetCookie?product=godlike_web&uuid='
-    + encodeURIComponent(uuid) + '&url=https://ds.163.com&url2=https://ds.163.com&callback=cb');
-  const t = await r.text();
-  const m = t.match(/^[^(]*\\((.*)\\)\\s*$/s);
-  try { return JSON.parse(m ? m[1] : t); } catch (e) { return {retCode: 'ERR'}; }
-}"""
-
-# 等登录态落到 cookie（GOD_UUID），最多等 20 秒
-_WAIT_LOGIN_JS = """async () => {
-  const ck = n => (document.cookie.split('; ').find(c => c.startsWith(n + '=')) || '')
-    .split('=').slice(1).join('=');
-  for (let i = 0; i < 40; i++) {
-    if (ck('GOD_UUID')) return {ok: true, uid: ck('GOD_UUID')};
-    await new Promise(r => setTimeout(r, 500));
-  }
-  return {ok: false, uid: ''};
-}"""
+# 扫码状态与换登录态两个接口都在 q.reg.163.com：页面里 fetch 会被 CORS 拦掉
+# （实测 "Failed to fetch"），所以改走 playwright 的 APIRequestContext——它和
+# 浏览器共享 cookie，但没有跨域限制。
+_QR_STATUS_URL = (
+    "https://q.reg.163.com/qrcode/qrcodeauthstatus?product=godlike_web"
+    "&uuid={uuid}&callback=cb"
+)
+_QR_AUTH_URL = (
+    "https://q.reg.163.com/qrcode/qrcodeauth?product=godlike_web"
+    "&uuid={uuid}&newQrCode=1&callback=cb"
+)
+_QR_COOKIE_URL = (
+    "https://q.reg.163.com/qrcode/qrcodeSetCookie?product=godlike_web"
+    "&uuid={uuid}&url=https://ds.163.com&url2=https://ds.163.com&callback=cb"
+)
 
 # 识别 role_id：充值中心的角色列表（同源页面上 fetch）
 _RESOLVE_ROLE_JS = """async () => {
@@ -111,17 +105,21 @@ _RESOLVE_ROLE_JS = """async () => {
     for (const v of Object.values(n)) if (v && typeof v === 'object') pick(v, d+1, acc);
     return acc;
   };
+  let lastRaw = '';
   for (const g of ['ld5','bn']) {
     for (const p of ['channel-role-binding/query','role_list']) {
       try {
         const r = await fetch('https://pay-api.ds.163.com/api/self-charge/' + p + '?game_code=' + g,
                               {credentials: 'include'});
-        const found = pick(await r.json(), 0, []);
-        if (found.length) return {ids: found};
-      } catch (e) {}
+        const text = await r.text();
+        lastRaw = text.slice(0, 200);
+        let data; try { data = JSON.parse(text); } catch (e) { continue; }
+        const found = pick(data, 0, []);
+        if (found.length) return {ids: found, raw: lastRaw};
+      } catch (e) { lastRaw = 'EXC: ' + e; }
     }
   }
-  return {ids: []};
+  return {ids: [], raw: lastRaw};
 }"""
 
 # 逐个候选换 token：错误 role_id 会被上游拒，只有真换出 token 的才算数
@@ -192,6 +190,17 @@ class BrowserQrSession:
             "message": self.message,
             "role_id": self.role_id,
         }
+
+
+def _parse_jsonp(text: str) -> dict[str, object]:
+    """解析 `cb({...})` 形式的 JSONP；不是 JSONP 就当纯 JSON 再试一次。"""
+    match = re.match(r"^[^(]*\((.*)\)\s*$", text or "", re.S)
+    payload = match.group(1) if match else (text or "")
+    try:
+        data = json.loads(payload)
+    except ValueError:
+        return {"retCode": "ERR"}
+    return data if isinstance(data, dict) else {"retCode": "ERR"}
 
 
 def _extract_uuid(url: str) -> str:
@@ -331,21 +340,66 @@ class BrowserQrLogin:
         except Exception:
             pass
 
+    async def _request_jsonp(
+        self,
+        context: "BrowserContext",
+        template: str,
+        uuid: str,
+        *,
+        timeout: float,
+        what: str,
+    ) -> dict[str, object]:
+        """发一次 JSONP 请求；网络错误一律当「没结果」，由调用方决定还要不要等。"""
+        try:
+            resp = await context.request.get(template.format(uuid=uuid), timeout=timeout)
+            if resp.status != 200:
+                return {"retCode": "ERR"}
+            return _parse_jsonp(await resp.text())
+        except Exception as exc:
+            logger.debug(f"[astrbot_plugin_overwatch_stats] {what}失败: {exc}")
+            return {"retCode": "ERR"}
+
+    async def _poll_status(self, context: "BrowserContext", uuid: str) -> dict[str, object]:
+        """问一次扫码状态（408 未扫 / 400、409 已扫 / 200 已确认）。"""
+        return await self._request_jsonp(
+            context, _QR_STATUS_URL, uuid, timeout=15000, what="轮询扫码状态"
+        )
+
+    async def _wait_auth(
+        self,
+        context: "BrowserContext",
+        uuid: str,
+        deadline: float,
+    ) -> dict[str, object]:
+        """确认后走 qrcodeauth——站点自己的前端也是这步才真正下发登录 cookie。
+
+        少了它，qrcodeSetCookie 之后接口仍然回「用户未登录」，role_id 自然找不到。
+        408 / 409 表示还在等确认，其它返回码直接交给调用方判定。
+        """
+        last: dict[str, object] = {"retCode": "TIMEOUT"}
+        while time.time() < deadline:
+            state = await self._request_jsonp(
+                context, _QR_AUTH_URL, uuid, timeout=15000, what="换取登录态"
+            )
+            last = state
+            if str(state.get("retCode") or "") not in ("408", "409"):
+                return state
+            await asyncio.sleep(2)
+        return last
+
+    async def _set_login_cookie(self, context: "BrowserContext", uuid: str) -> dict[str, object]:
+        """确认后写登录 cookie：返回的 Set-Cookie 会进浏览器共享的 cookie 库。"""
+        return await self._request_jsonp(
+            context, _QR_COOKIE_URL, uuid, timeout=20000, what="写入登录态"
+        )
+
     async def _watch(self, page: "Page", context, session: BrowserQrSession, pw) -> None:
         """轮询扫码状态；确认后在同一个浏览器里换 token。"""
         deadline = time.time() + 180
         try:
             while time.time() < deadline:
                 await asyncio.sleep(2)
-                try:
-                    state = await page.evaluate(_POLL_JS, session.uuid)
-                except Exception as exc:
-                    # 扫码确认后页面常会跳转，evaluate 报上下文销毁——这其实是好消息
-                    if "context was destroyed" in str(exc).lower() or "navigation" in str(exc).lower():
-                        logger.info("[astrbot_plugin_overwatch_stats] 页面跳转，判定为已登录")
-                        break
-                    logger.debug(f"[astrbot_plugin_overwatch_stats] 轮询异常，继续等: {exc}")
-                    continue
+                state = await self._poll_status(context, session.uuid)
 
                 code = str(state.get("retCode") or "")
                 if code == "200":
@@ -354,39 +408,63 @@ class BrowserQrLogin:
                     session.status = "expired"
                     session.message = "二维码已失效，请重新发送「ow 扫码」"
                     return
-                if code in ("400", "409") and session.status == "waiting":
-                    session.status = "scanned"
-                    session.message = "已扫码，请在手机上确认登录"
-                    logger.info("[astrbot_plugin_overwatch_stats] 二维码已被扫描")
+                if code in ("400", "409"):
+                    if session.status == "waiting":
+                        session.status = "scanned"
+                        session.message = "已扫码，请在手机上确认登录"
+                        logger.info("[astrbot_plugin_overwatch_stats] 二维码已被扫描")
+                    # 站点前端确认后也可能只停在 409：顺带探一次 qrcodeauth，
+                    # 它回 200 就说明登录态已经能换了，别再死等 authstatus 的 200。
+                    auth_probe = await self._request_jsonp(
+                        context, _QR_AUTH_URL, session.uuid,
+                        timeout=10000, what="试探登录态",
+                    )
+                    if str(auth_probe.get("retCode") or "") == "200":
+                        break
             else:
                 session.status = "expired"
                 session.message = "等待扫码超时，请重新发送「ow 扫码」"
                 return
 
-            # ── 已确认：换登录态 ──
+            # ── 已确认：按站点自己的顺序换登录态 ──
+            # authstatus(200) → qrcodeauth(200) → qrcodeSetCookie(200) → 整页重载。
             session.message = "已确认，正在换登录态…"
-            # 先等登录态落到 cookie；等不到就重新加载页面（cookie 已写入时能续上）
-            login = await self._wait_login(page)
-            if not login.get("ok"):
-                for _ in range(3):
-                    try:
-                        await page.goto(DS_HOME, wait_until="domcontentloaded", timeout=45000)
-                        login = await page.evaluate(_WAIT_LOGIN_JS)
-                    except Exception:
-                        login = {"ok": False}
-                    if login.get("ok"):
-                        break
-                    await page.wait_for_timeout(2000)
+            auth_deadline = max(deadline, time.time() + 30)
+            auth = await self._wait_auth(context, session.uuid, auth_deadline)
+            auth_code = str(auth.get("retCode") or "")
+            if auth_code != "200":
+                logger.warning(
+                    f"[astrbot_plugin_overwatch_stats] qrcodeauth 返回 {auth}"
+                )
+                shown = "等待超时" if auth_code in ("", "ERR", "TIMEOUT") else auth_code
+                session.status = "failed"
+                session.message = (
+                    f"扫码确认了，但换登录态失败（{shown}）。重发「ow 扫码」再试一次"
+                )
+                return
 
+            cookie_state = await self._set_login_cookie(context, session.uuid)
+            logger.info(
+                f"[astrbot_plugin_overwatch_stats] 登录态已换："
+                f"qrcodeSetCookie={cookie_state.get('retCode') or '无响应'}"
+            )
+
+            # 站点自己也是 SetCookie 成功后整页重载，让登录 cookie 生效
             try:
-                await page.evaluate(_SET_COOKIE_JS, session.uuid)
+                await page.goto(DS_HOME, wait_until="domcontentloaded", timeout=45000)
             except Exception as exc:
-                logger.debug(f"[astrbot_plugin_overwatch_stats] 换登录态失败（继续尝试换 token）: {exc}")
+                logger.debug(f"[astrbot_plugin_overwatch_stats] 重载页面失败: {exc}")
 
-            # 识别 role_id
+            # 识别 role_id：登录态生效可能慢半拍，给三次机会
             candidates: list[int] = []
-            try:
-                resolved = await page.evaluate(_RESOLVE_ROLE_JS)
+            last_raw = ""
+            for attempt in range(3):
+                try:
+                    resolved = await page.evaluate(_RESOLVE_ROLE_JS)
+                except Exception as exc:
+                    logger.debug(f"[astrbot_plugin_overwatch_stats] 识别 role_id 异常: {exc}")
+                    resolved = {}
+                last_raw = str(resolved.get("raw") or "")
                 for item in resolved.get("ids") or []:
                     try:
                         value = int(str(item))
@@ -394,15 +472,23 @@ class BrowserQrLogin:
                         continue
                     if value > 0 and value not in candidates:
                         candidates.append(value)
-            except Exception as exc:
-                logger.debug(f"[astrbot_plugin_overwatch_stats] 识别 role_id 异常: {exc}")
+                if candidates:
+                    break
+                if attempt < 2:
+                    await page.wait_for_timeout(2000)
 
             if not candidates:
                 session.status = "failed"
-                session.message = (
-                    "扫码成功但没能识别到 role_id。可能没绑定战网，"
-                    "或者登录态没建立起来——重发「ow 扫码」再试一次"
-                )
+                if "未登录" in last_raw or '"code":410' in last_raw or '"code": 410' in last_raw:
+                    session.message = (
+                        "扫码确认了，但浏览器里的登录态没建立起来（接口回「用户未登录」）。"
+                        "重发「ow 扫码」再试一次"
+                    )
+                else:
+                    session.message = (
+                        "扫码成功但没能识别到 role_id。可能没绑定战网，"
+                        "或者登录态没建立起来——重发「ow 扫码」再试一次"
+                    )
                 return
 
             # 逐个候选换 token
@@ -455,11 +541,3 @@ class BrowserQrLogin:
             except (asyncio.CancelledError, Exception):
                 pass
 
-    async def _wait_login(self, page: "Page") -> dict[str, object]:
-        """等登录态写入 cookie；原页等不到就靠调用方重载页面再试。"""
-        try:
-            await page.wait_for_timeout(2000)
-            return await page.evaluate(_WAIT_LOGIN_JS)
-        except Exception as exc:
-            logger.debug(f"[astrbot_plugin_overwatch_stats] 等待登录态失败: {exc}")
-            return {"ok": False}
