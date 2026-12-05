@@ -3271,17 +3271,44 @@ class OverstatsPlugin(Star):
             for account in self._bind_accounts(raw)
         ]
 
+    async def _resolve_at_target(self, event: AstrMessageEvent, at_qq: str) -> str:
+        """把「被 @ 者的 ID」换成其绑定的战网 ID；没绑定则打标记并返回空串。"""
+        target_id = await self._get_user_bind_id(at_qq)
+        if target_id:
+            return target_id
+        # 记在事件上而不是实例上：同一实例会并发处理多条消息
+        event.set_extra('overstats_at_unbound', at_qq)
+        return ''
+
+    def _extract_at_from_components(self, event: AstrMessageEvent) -> str:
+        """从消息的 At 组件里取被 @ 的目标 ID（结构化，不依赖 message_str 文本）。
+
+        某些 aiocqhttp 协议端取群成员信息失败时，适配器会把 @ 从 message_str 丢掉，
+        只在 message 组件链里留下 At；此时文本解析必然失败，这里补一条结构化兜底。
+        排除机器人自己、@全体 与 QQ 官方占位。
+        """
+        try:
+            self_id = str(event.get_self_id())
+        except Exception:
+            self_id = ''
+        skip = {self_id, 'qq_official', 'unknown_selfid', 'all'}
+        try:
+            for comp in event.get_messages():
+                if not isinstance(comp, Comp.At):
+                    continue
+                qq = str(getattr(comp, 'qq', '') or '')
+                if qq and qq not in skip:
+                    return qq
+        except Exception as e:
+            logger.debug(f'[astrbot_plugin_overwatch_stats] 解析 At 组件失败: {e}')
+        return ''
+
     async def _get_bnet_id(self, event: AstrMessageEvent, input_id: str='') -> str:
         if input_id and input_id.strip():
             at_qq = self._extract_at_qq(input_id)
             if at_qq:
                 # @某人：查对方绑定的战网ID，不再回落到发送者自己的账号
-                target_id = await self._get_user_bind_id(at_qq)
-                if target_id:
-                    return target_id
-                # 记在事件上而不是实例上：同一实例会并发处理多条消息
-                event.set_extra('overstats_at_unbound', at_qq)
-                return ''
+                return await self._resolve_at_target(event, at_qq)
 
             clean_id = input_id.strip().lstrip('@')
             nickname = self._get_bot_nickname(event)
@@ -3291,19 +3318,33 @@ class OverstatsPlugin(Star):
                 return clean_id
             # 传入了非法战网ID（如派发误伤把指令名后半截串成参数）时，不当作"显式指定别人"，
             # 回落到发送者的绑定账号，避免已绑定用户收到"请输入战网ID"。
+
+        # 文本里没拿到目标：可能是 @ 被适配器从 message_str 丢了，用 At 组件再补一次
+        component_qq = self._extract_at_from_components(event)
+        if component_qq:
+            return await self._resolve_at_target(event, component_qq)
+
         user_id = event.get_sender_id()
         bind_id = await self._get_user_bind_id(user_id)
         return bind_id
 
     @staticmethod
     def _extract_at_qq(text: str) -> str:
-        """从 AstrBot 的 @ 文本里取出被 @ 的 QQ 号。
+        """从 AstrBot 的 @ 文本里取出被 @ 的目标 ID。
 
         aiocqhttp 适配器把「非机器人」的 @ 拼进 message_str 时用的是
-        ` @昵称(QQ号) ` 这种形式（机器人自己被剥掉），所以参数里出现 `(数字)`
-        就说明用户 @ 了某人。返回空串表示不是 @ 形式。
+        ` @昵称(QQ号) `（昵称可能带空格），所以先按 `@...(数字)` 取 QQ 号；
+        QQ 官方等适配器也可能把 @ 留成 `<@!openid>` 或 `<qqbot-at-user id="openid"/>`。
+        返回空串表示不是可识别的 @ 形式。
         """
-        match = re.search(r'@[^(\s]*\((\d{4,})\)', str(text or ''))
+        t = str(text or '')
+        match = re.search(r'@[^@()\n]*\((\d{4,})\)', t)
+        if match:
+            return match.group(1)
+        match = re.search(r'<qqbot-at-user\s+id="([^"]+)"', t)
+        if match:
+            return match.group(1)
+        match = re.search(r'<@!?([^>\s]+)>', t)
         return match.group(1) if match else ''
 
     def _parse_treemap_args(self, arg1: str='', arg2: str='') -> tuple[str | None, str | None]:
