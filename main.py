@@ -56,6 +56,7 @@ try:
         BrowserQrLogin,
         CommandConcurrencyService,
         ImageCacheService,
+        MatchContextService,
         MatchHeroContextService,
         ReplyNoticeService,
     )
@@ -82,6 +83,7 @@ except ImportError:  # 插件作为顶层模块加载时
         BrowserQrLogin,
         CommandConcurrencyService,
         ImageCacheService,
+        MatchContextService,
         MatchHeroContextService,
         ReplyNoticeService,
     )
@@ -460,6 +462,13 @@ class OverstatsPlugin(Star):
         # 对局英雄上下文（service 层）：记住「大神对局 <英雄>」的筛选，
         # 5 分钟内用户直接发数字时按该英雄定位单局。带 TTL 与容量上限。
         self._match_hero_context = MatchHeroContextService(
+            ttl_seconds=self._MATCH_HERO_CONTEXT_TTL,
+            max_entries=self._MATCH_HERO_CONTEXT_MAX_ENTRIES,
+        )
+        # 对局上下文（service 层）：记住「该用户刚拉过对局」。群内 @机器人 后直发数字
+        # 出单局详情是快捷方式，不是无条件劫持数字——没有这份上下文就一律不响应，
+        # 也不 stop_event，把这条消息留给别的插件 / 宿主大模型。
+        self._match_context = MatchContextService(
             ttl_seconds=self._MATCH_HERO_CONTEXT_TTL,
             max_entries=self._MATCH_HERO_CONTEXT_MAX_ENTRIES,
         )
@@ -1421,6 +1430,20 @@ class OverstatsPlugin(Star):
         except Exception:
             pass
 
+    def _remember_match_context(self, event: AstrMessageEvent) -> None:
+        """记住该用户刚成功拉过对局（列表或单局详情），供裸发数字出单局用。"""
+        try:
+            self._match_context.remember(self._match_hero_key(event))
+        except Exception as e:
+            logger.warning(f'记录对局上下文失败: {e}')
+
+    def _has_match_context(self, event: AstrMessageEvent) -> bool:
+        """该用户 5 分钟内是否真的拉过对局；没有时数字不归本插件管。"""
+        try:
+            return self._match_context.is_active(self._match_hero_key(event))
+        except Exception:
+            return False
+
     @staticmethod
     def _get_today_reset_ts(reset_hour: int = 4) -> int:
         """返回最近一次某整点（本地时间）的 Unix 时间戳，用于每日计数重置。
@@ -1784,6 +1807,11 @@ class OverstatsPlugin(Star):
         # 对局英雄上下文是纯内存态：显式清空，热重载后不残留旧筛选
         try:
             self._match_hero_context.clear()
+        except Exception:
+            pass
+        # 对局上下文同为纯内存态：清空后重载不会残留「刚拉过对局」的快捷通道
+        try:
+            self._match_context.clear()
         except Exception:
             pass
         # 重载保护：先把「已发出、未返回」的图片请求落盘，新实例启动后会重放并写入
@@ -2809,6 +2837,21 @@ class OverstatsPlugin(Star):
         full = f'ow {name}'
         return full if full in self._ensure_full_adapt_map() else ''
 
+    @staticmethod
+    def _parse_ow_digit_index(text: str) -> int | None:
+        """把「ow 2」「/ow 2」这类带指令名的序号解析成 1~20 的整数，不符合返回 None。
+
+            与裸数字的区别：带了 `ow` 就是明确表意（我知道自己在查战绩），
+            所以不要求 5 分钟内的对局上下文；裸 `2` 才需要上下文。
+            要求 `ow` 与数字之间有空白：「ow2」常是《守望先锋 2》这个游戏名的口语写法，
+            不能当成「第 2 局」。
+            """
+        m = re.match(r'^/?[oO][wW][\s\u3000]+(\d{1,2})$', str(text or '').strip())
+        if not m:
+            return None
+        num = int(m.group(1))
+        return num if 0 < num <= 20 else None
+
     def _starts_with_known_command(self, text: str) -> bool:
         """判断文本(已去除前导斜杠)是否以某个已注册指令名开头，用于避免把指令误判为战网ID绑定。"""
         t = text.strip()
@@ -3464,13 +3507,25 @@ class OverstatsPlugin(Star):
         # ponytail: 原生 @filter.command 已匹配该事件（斜杠指令），交给原生处理器，避免重复响应
         if event.get_extra("handlers_parsed_params"):
             return
-        if msg.isdigit() and not features_guess.is_answering(event):
-            num = int(msg)
-            if 0 < num <= 20:
-                async for result in self.dashen_match_detail(event, arg1=str(num)):
-                    yield result
-                event.stop_event()
-                return
+        # 明确写法「ow 2」等同「ow 单局 2」：带指令名就不吃对局上下文，随时可查
+        ow_index = self._parse_ow_digit_index(msg)
+        if ow_index is not None and not features_guess.is_answering(event):
+            async for result in self.dashen_match_detail(event, arg1=str(ow_index)):
+                yield result
+            event.stop_event()
+            return
+        # 纯数字是「刚拉过对局 → 直发序号出单局」的快捷方式，必须先有对局上下文：
+        # @机器人 之后回一个数字在聊天里太常见（别的插件抛的选项、宿主大模型的追问），
+        # 没有上下文时一律不响应、也不 stop_event，把消息留给别的插件与大模型。
+        if msg.isdigit():
+            if not features_guess.is_answering(event):
+                num = int(msg)
+                if 0 < num <= 20 and self._has_match_context(event):
+                    async for result in self.dashen_match_detail(event, arg1=str(num)):
+                        yield result
+                    event.stop_event()
+                    return
+            return
         # 无空格指令派发：指令名与参数未用空格分隔时也能正确识别（如 /ow绑定OXO#52252）
         dispatched, results = await self._try_dispatch_no_space(event, msg)
         if dispatched:
@@ -3580,10 +3635,22 @@ class OverstatsPlugin(Star):
             if not cmd_text:
                 # 只有「@昵称」而没有指令内容：不响应，插件只对指令动作触发
                 return
-        if cmd_text.isdigit() and 0 < int(cmd_text) <= 20:
-            async for r in self.dashen_match_detail(event, arg1=str(int(cmd_text))):
+        # 明确写法「ow 2」等同「ow 单局 2」：带指令名就不吃对局上下文，随时可查
+        ow_index = self._parse_ow_digit_index(cmd_text)
+        if ow_index is not None and not features_guess.is_answering(event):
+            async for r in self.dashen_match_detail(event, arg1=str(ow_index)):
                 yield r
             event.stop_event()
+            return
+        if cmd_text.isdigit():
+            # 与 handle_direct_text_events 同一口径：没有对局上下文就不认这个数字，
+            # 静默放行给别的插件 / 宿主大模型，避免抢走它们的选项回复。
+            num = int(cmd_text)
+            if 0 < num <= 20 and self._has_match_context(event) and not features_guess.is_answering(event):
+                async for r in self.dashen_match_detail(event, arg1=str(num)):
+                    yield r
+                event.stop_event()
+                return
             return
         # 无空格指令派发：指令名与参数未用空格分隔时也能正确识别（如 /ow绑定OXO#52252）
         dispatched, results = await self._try_dispatch_no_space(event, cmd_text)

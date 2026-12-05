@@ -88,6 +88,8 @@ async def dashen_match(plugin, event: AstrMessageEvent, arg1: str = '', arg2: st
         img_bytes, error_data, err_code = await plugin._fetch_image('/dashen-match/image', payload)
         if img_bytes:
             success = True
+            # 拉过列表就记下对局上下文：此后 5 分钟内裸发数字才按单局处理
+            plugin._remember_match_context(event)
             if hero:
                 # 只有成功筛出结果才记住，避免无效英雄名污染后续数字查询
                 plugin._remember_match_hero(hero_ctx_key, hero)
@@ -190,6 +192,8 @@ async def dashen_match_detail(plugin, event: AstrMessageEvent, arg1: str = '', a
             )
             if img_bytes:
                 success = True
+                # 单局出图同样刷新上下文，连续发数字翻局不必重新拉列表
+                plugin._remember_match_context(event)
                 async for r in plugin._send_image_result(event, img_bytes, CMD):
                     yield r
             else:
@@ -284,6 +288,7 @@ async def dashen_match_detail(plugin, event: AstrMessageEvent, arg1: str = '', a
                 collected_images.append(img_data)
         if collected_images:
             success = True
+            plugin._remember_match_context(event)
             async for r in plugin._send_multiple_images_result(event, collected_images, CMD):
                 yield r
     except Exception as e:
