@@ -927,11 +927,14 @@ function renderBindRows(items) {
   const tbody = document.getElementById("bind-rows");
   if (!tbody) return;
   if (!items || !items.length) {
-    tbody.innerHTML = '<tr><td class="muted" colspan="10">还没有匹配的绑定记录。</td></tr>';
+    tbody.innerHTML = '<tr><td class="muted" colspan="11">还没有匹配的绑定记录。</td></tr>';
     return;
   }
   tbody.innerHTML = items.map((row) => {
     const name = row.sender_name ? esc(row.sender_name) : '<span class="caption">—</span>';
+    const dashen = row.dashen_logged
+      ? `<span class="badge badge-pill" title="大神 role_id ${esc(row.role_id || "")}">已登录</span>`
+      : '<span class="caption">未登录</span>';
     const platform = row.platform ? `<span class="badge badge-pill">${esc(row.platform)}</span>` : '<span class="caption">—</span>';
     // 渠道显示 bot_id；只导入了会话没填渠道时退回会话标识首段，两者都没有才显示 —
     const session = String(row.session || "");
@@ -949,6 +952,7 @@ function renderBindRows(items) {
       <td class="bind-bnet">${esc(row.bnet_id)}${(row.accounts && row.accounts.length > 1)
         ? `<span class="caption" title="${esc((row.accounts || []).map((a) => a.bnet_id).join("\n"))}"> +${row.accounts.length - 1}</span>`
         : ""}</td>
+      <td>${dashen}</td>
       <td>${name}</td>
       <td>${platform}</td>
       <td>${channel}</td>

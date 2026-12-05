@@ -22,7 +22,8 @@ def _format_accounts(plugin, accounts: list[dict]) -> str:
     lines = ['🗂 我的账号']
     for index, account in enumerate(accounts, 1):
         mark = ' ← 当前' if account.get('is_active') else ''
-        lines.append(f'  {index}. {account["bnet_id"]}{mark}')
+        dashen = '　🎮大神已登录' if str(account.get('role_id') or '').strip() else ''
+        lines.append(f'  {index}. {account["bnet_id"]}{mark}{dashen}')
         bound_at = str(account.get('bound_at') or '')
         if bound_at:
             lines.append(f'       └ 绑定于 {bound_at[:16].replace("T", " ")}')

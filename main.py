@@ -1616,25 +1616,102 @@ class OverstatsPlugin(Star):
     def _dashen_accounts(self) -> list[dict]:
         """插件掌握的大神账号（name / role_id / token，已按 role_id 去重）。
 
-        优先经 DeployManager 门面取合并后的账号（面板列表 + 批量导入），只填了
-        「账号批量导入」的部署也能匹配到；管理器缺失时退回只读面板配置。
+        来源三处：DeployManager 合并后的面板/批量账号、以及每个用户绑定记录里
+        扫码登录后挂上去的凭据。后者保证「谁扫的号归谁」，也保证扫码后即使配置
+        写盘失败，赛季解析仍能按 role_id 找到对应 token。
         """
         manager = getattr(self, 'deploy_manager', None)
         merged = getattr(manager, 'dashen_accounts', None)
-        if isinstance(merged, list) and merged:
-            return merged
         accounts: list[dict] = []
-        for acc in self.config.get('dashen_accounts', []) or []:
-            if not isinstance(acc, dict):
-                continue
-            try:
-                role_id = int(acc.get('role_id', 0))
-            except (TypeError, ValueError):
-                continue
-            token = str(acc.get('token') or '').strip()
-            if role_id > 0 and token:
-                accounts.append({'name': str(acc.get('name') or role_id), 'role_id': role_id, 'token': token})
+        if isinstance(merged, list) and merged:
+            accounts = [dict(acc) for acc in merged]
+        else:
+            for acc in self.config.get('dashen_accounts', []) or []:
+                if not isinstance(acc, dict):
+                    continue
+                try:
+                    role_id = int(acc.get('role_id', 0))
+                except (TypeError, ValueError):
+                    continue
+                token = str(acc.get('token') or '').strip()
+                if role_id > 0 and token:
+                    accounts.append({'name': str(acc.get('name') or role_id), 'role_id': role_id, 'token': token})
+
+        # 并入绑定记录里的大神凭据：配置里已有的以配置为准，只补缺
+        seen = {str(a.get('role_id')) for a in accounts if str(a.get('role_id') or '').strip()}
+        try:
+            bind_items = list(self._binds_cache_get_all().items())
+        except Exception:
+            bind_items = []
+        for _uid, raw in bind_items:
+            candidates: list[dict] = []
+            if isinstance(raw, dict) and isinstance(raw.get('pending_dashen'), dict):
+                candidates.append(raw['pending_dashen'])
+            candidates.extend(self._bind_accounts(raw))
+            for acc in candidates:
+                role_id = str(acc.get('role_id') or '').strip()
+                token = str(acc.get('token') or '').strip()
+                if role_id.isdigit() and token and role_id not in seen:
+                    seen.add(role_id)
+                    accounts.append({
+                        'name': str(acc.get('dashen_name') or acc.get('name') or f'账号{role_id}'),
+                        'role_id': int(role_id),
+                        'token': token,
+                    })
         return accounts
+
+    async def _attach_dashen_to_user(self, event: AstrMessageEvent, role_id: object, token: str, name: str = '') -> bool:
+        """把扫码拿到的 role_id/token 挂到发送者当前的战网账号上（战网绑定对齐）。
+
+        - 已绑战网：写进当前选中的那条账号记录（role_id / token / dashen_at）；
+        - 还没绑战网：先暂存在该用户记录级 `pending_dashen`，等发「ow 绑定」时并入。
+        """
+        try:
+            role = int(role_id)
+        except (TypeError, ValueError):
+            return False
+        secret = str(token or '').strip()
+        if role <= 0 or not secret:
+            return False
+        try:
+            user_id = str(event.get_sender_id())
+        except Exception:
+            return False
+        if not user_id:
+            return False
+        label = str(name or '').strip() or f'账号{role}'
+        now = datetime.now().astimezone().isoformat(timespec='seconds')
+        async with self.file_lock:
+            binds = self._binds_cache_get_all()
+            raw = binds.get(user_id)
+            prev = raw if isinstance(raw, dict) else {}
+            accounts = [dict(acc) for acc in self._bind_accounts(raw)]
+            active_id = self._bind_record_bnet_id(raw)
+            target = None
+            if accounts:
+                target = next((a for a in accounts if a['bnet_id'] == active_id), accounts[0])
+            record = {
+                'accounts': accounts,
+                'active': active_id or (target['bnet_id'] if target else ''),
+                'sender_name': str(prev.get('sender_name') or ''),
+                'platform': str(prev.get('platform') or ''),
+                'bot_id': str(prev.get('bot_id') or ''),
+                'group_id': str(prev.get('group_id') or ''),
+                'session': str(prev.get('session') or ''),
+                'updated_at': now,
+            }
+            if target is not None:
+                target['role_id'] = str(role)
+                target['token'] = secret
+                target['dashen_name'] = label
+                target['dashen_at'] = now
+            else:
+                record['pending_dashen'] = {
+                    'role_id': str(role), 'token': secret, 'name': label, 'dashen_at': now,
+                }
+            binds[user_id] = record
+            self._save_binds(binds)
+        return True
 
     def _bnet_err(self, cmd: str, event: AstrMessageEvent | None = None) -> str:
         """ponytail: 10 处重复的战网ID必填错误提示，统一收敛到此"""
@@ -3045,11 +3122,12 @@ class OverstatsPlugin(Star):
                 elif isinstance(item, dict):
                     bnet = str(item.get('bnet_id') or '').strip()
                     if bnet:
-                        out.append({
-                            'bnet_id': bnet,
-                            'bound_at': str(item.get('bound_at') or ''),
-                            'note': str(item.get('note') or ''),
-                        })
+                        # 保留 role_id / token / dashen_at 等扩展字段，只归一战网相关的三项
+                        entry = dict(item)
+                        entry['bnet_id'] = bnet
+                        entry['bound_at'] = str(item.get('bound_at') or '')
+                        entry['note'] = str(item.get('note') or '')
+                        out.append(entry)
             if out:
                 return out
         bnet = str(raw.get('bnet_id') or '').strip()
@@ -3084,6 +3162,8 @@ class OverstatsPlugin(Star):
         return {
             'user_id': str(user_id),
             'bnet_id': active['bnet_id'],
+            'role_id': str(active.get('role_id') or ''),
+            'dashen_logged': bool(str(active.get('role_id') or '').strip() and str(active.get('token') or '').strip()),
             'sender_name': str(rec.get('sender_name') or ''),
             'platform': str(rec.get('platform') or ''),
             'bot_id': str(rec.get('bot_id') or ''),
@@ -3129,7 +3209,15 @@ class OverstatsPlugin(Star):
             target['bound_at'] = given_bound_at
         elif not target['bound_at'] and stamp_first_bind:
             target['bound_at'] = now
-        return {
+        # 扫码时还没绑战网、先暂存在记录上的大神凭据，绑定成功后并入这条账号
+        pending = prev.get('pending_dashen') if isinstance(prev.get('pending_dashen'), dict) else None
+        if pending and not target.get('role_id'):
+            target['role_id'] = str(pending.get('role_id') or '')
+            target['token'] = str(pending.get('token') or '')
+            target['dashen_name'] = str(pending.get('name') or '')
+            target['dashen_at'] = str(pending.get('dashen_at') or '')
+            pending = None
+        record = {
             'accounts': accounts,
             'active': bnet_id,
             'sender_name': sender_name or str(prev.get('sender_name') or ''),
@@ -3139,6 +3227,9 @@ class OverstatsPlugin(Star):
             'session': session or str(prev.get('session') or ''),
             'updated_at': now,
         }
+        if pending:
+            record['pending_dashen'] = pending
+        return record
 
     async def _set_user_bind_id(
         self,
@@ -3210,6 +3301,7 @@ class OverstatsPlugin(Star):
                 'group_id': str(rec.get('group_id') or ''),
                 'session': str(rec.get('session') or ''),
                 'updated_at': datetime.now().astimezone().isoformat(timespec='seconds'),
+                **({'pending_dashen': rec['pending_dashen']} if isinstance(rec.get('pending_dashen'), dict) else {}),
             }
             self._save_binds(binds)
         try:
@@ -3254,6 +3346,7 @@ class OverstatsPlugin(Star):
                     'group_id': str(rec.get('group_id') or ''),
                     'session': str(rec.get('session') or ''),
                     'updated_at': datetime.now().astimezone().isoformat(timespec='seconds'),
+                    **({'pending_dashen': rec['pending_dashen']} if isinstance(rec.get('pending_dashen'), dict) else {}),
                 }
             self._save_binds(binds)
         try:
@@ -4925,7 +5018,7 @@ Args:
             if group_want and row['group_id'] != group_want:
                 continue
             if keyword:
-                haystack = ' '.join((row['bnet_id'], row['sender_name'], row['user_id'], row['group_id'])).lower()
+                haystack = ' '.join((row['bnet_id'], str(row.get('role_id') or ''), row['sender_name'], row['user_id'], row['group_id'])).lower()
                 if keyword not in haystack:
                     continue
             out.append(row)

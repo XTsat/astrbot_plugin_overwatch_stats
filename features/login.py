@@ -77,17 +77,24 @@ async def _push(plugin, event: AstrMessageEvent, text: str) -> None:
         logger.warning(f"[astrbot_plugin_overwatch_stats] 扫码结果推送失败: {exc}")
 
 
-async def _save_scan_account(plugin, session) -> bool:
-    """把扫码拿到的账号写进「基础 → 大神账号」（同 role_id 覆盖）。"""
+async def _save_scan_account(plugin, event, session) -> bool:
+    """扫码拿到的账号：写进「大神账号」全局池，同时挂到该用户当前的战网账号上。"""
     manager = getattr(plugin, "deploy_manager", None)
     saver = getattr(manager, "save_dashen_account", None)
-    if not callable(saver):
-        return False
-    try:
-        return bool(await saver(session.role_id, session.token))
-    except Exception as exc:
-        logger.warning(f"[astrbot_plugin_overwatch_stats] 扫码账号写盘失败: {exc}")
-        return False
+    saved_pool = False
+    if callable(saver):
+        try:
+            saved_pool = bool(await saver(session.role_id, session.token))
+        except Exception as exc:
+            logger.warning(f"[astrbot_plugin_overwatch_stats] 扫码账号写配置失败: {exc}")
+    attached = False
+    attacher = getattr(plugin, "_attach_dashen_to_user", None)
+    if callable(attacher):
+        try:
+            attached = bool(await attacher(event, session.role_id, session.token))
+        except Exception as exc:
+            logger.warning(f"[astrbot_plugin_overwatch_stats] 扫码账号挂到战网失败: {exc}")
+    return saved_pool or attached
 
 
 async def _bind_hint(plugin, event: AstrMessageEvent) -> str:
@@ -100,7 +107,7 @@ async def _bind_hint(plugin, event: AstrMessageEvent) -> str:
         return ""
     if bound:
         return ""
-    return "\n还没绑战网 ID：发「ow 绑定 昵称#12345」即可。"
+    return "\n还没绑战网 ID：发「ow 绑定 昵称#12345」即可（绑定时会自动把这次登录的大神凭据并到这个账号上）。"
 
 
 async def _watch_browser(plugin, event: AstrMessageEvent, browser, session) -> None:
@@ -118,7 +125,7 @@ async def _watch_browser(plugin, event: AstrMessageEvent, browser, session) -> N
 
         if session.status == "done" and session.token:
             # 凭据直接写进配置，聊天里只回「登录成功」，不把 token 发出来。
-            saved = await _save_scan_account(plugin, session)
+            saved = await _save_scan_account(plugin, event, session)
             if saved:
                 hint = await _bind_hint(plugin, event)
                 await _push(plugin, event, f"✅ 登录成功！{hint}")
