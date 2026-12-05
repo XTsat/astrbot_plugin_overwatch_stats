@@ -3280,8 +3280,8 @@ class OverstatsPlugin(Star):
         event.set_extra('overstats_at_unbound', at_qq)
         return ''
 
-    def _extract_at_from_components(self, event: AstrMessageEvent) -> str:
-        """从消息的 At 组件里取被 @ 的目标 ID（结构化，不依赖 message_str 文本）。
+    def _extract_all_at_from_components(self, event: AstrMessageEvent) -> list[str]:
+        """按出现顺序取消息 At 组件里的全部被 @ 者 ID（去重，结构化，不依赖 message_str）。
 
         某些 aiocqhttp 协议端取群成员信息失败时，适配器会把 @ 从 message_str 丢掉，
         只在 message 组件链里留下 At；此时文本解析必然失败，这里补一条结构化兜底。
@@ -3292,16 +3292,98 @@ class OverstatsPlugin(Star):
         except Exception:
             self_id = ''
         skip = {self_id, 'qq_official', 'unknown_selfid', 'all'}
+        found: list[str] = []
         try:
             for comp in event.get_messages():
                 if not isinstance(comp, Comp.At):
                     continue
                 qq = str(getattr(comp, 'qq', '') or '')
-                if qq and qq not in skip:
-                    return qq
+                if qq and qq not in skip and qq not in found:
+                    found.append(qq)
         except Exception as e:
             logger.debug(f'[astrbot_plugin_overwatch_stats] 解析 At 组件失败: {e}')
-        return ''
+        return found
+
+    def _extract_at_from_components(self, event: AstrMessageEvent) -> str:
+        """从消息的 At 组件里取第一个被 @ 的目标 ID（单人指令用）。"""
+        found = self._extract_all_at_from_components(event)
+        return found[0] if found else ''
+
+    @staticmethod
+    def _extract_all_at_qq(text: str) -> list[str]:
+        """按出现顺序取出文本里所有 @ 目标的 ID（去重）。
+
+        兼容 aiocqhttp 的 `@昵称(QQ号)`（昵称可带空格）与 QQ 官方的
+        `<@!openid>` / `<qqbot-at-user id="openid"/>` 两种写法。
+        """
+        t = str(text or '')
+        found: list[str] = []
+        for match in re.finditer(r'@[^@()\n]*\((\d{4,})\)', t):
+            found.append(match.group(1))
+        for match in re.finditer(r'<qqbot-at-user\s+id="([^"]+)"', t):
+            found.append(match.group(1))
+        for match in re.finditer(r'<@!?([^>\s]+)>', t):
+            found.append(match.group(1))
+        out: list[str] = []
+        for qq in found:
+            if qq not in out:
+                out.append(qq)
+        return out
+
+    async def _get_self_bnet_id(self, event: AstrMessageEvent) -> str:
+        """取发送者自己的绑定战网 ID（不把消息里 @ 的人当成自己）。"""
+        try:
+            user_id = str(event.get_sender_id())
+        except Exception:
+            return ''
+        return await self._get_user_bind_id(user_id) or ''
+
+    async def _resolve_at_targets(self, event: AstrMessageEvent, cmd: str) -> tuple[list[str], str | None]:
+        """把本条消息里 @ 的所有目标按顺序解析成对方绑定的战网 ID。
+
+        文本里取不到时回落到 At 组件。任何一个未绑定都直接返回错误文案（不出图）。
+        """
+        at_ids = self._extract_all_at_qq(getattr(event, 'message_str', '') or '')
+        # 文本可能只带上了部分 @（适配器丢 @ 时），用 At 组件补齐缺失的目标
+        for qq in self._extract_all_at_from_components(event):
+            if qq not in at_ids:
+                at_ids.append(qq)
+        resolved: list[str] = []
+        unbound: list[str] = []
+        for at_qq in at_ids:
+            bind_id = await self._get_user_bind_id(at_qq)
+            if bind_id:
+                resolved.append(bind_id)
+            else:
+                unbound.append(at_qq)
+        if unbound:
+            event.set_extra('overstats_at_unbound', unbound[0])
+            return [], self._bnet_err(cmd, event)
+        return resolved, None
+
+    def _fill_at_bids(self, args: list[str], at_bids: list[str]) -> list[str]:
+        """把参数里出现的 @ 按顺序替换成已解析的战网 ID；文本丢了 @ 时补进空位。
+
+        只替换「本身是一个 @ 参数」的位置，不动显式战网 ID、英雄名等普通参数。
+        """
+        out = list(args)
+        idx = 0
+        for i, arg in enumerate(out):
+            if idx >= len(at_bids):
+                break
+            if arg and self._extract_at_qq(arg):
+                out[i] = at_bids[idx]
+                idx += 1
+        rest = at_bids[idx:]
+        if rest:
+            j = 0
+            for i, arg in enumerate(out):
+                if j >= len(rest):
+                    break
+                if not str(arg or '').strip():
+                    out[i] = rest[j]
+                    j += 1
+        return out
 
     async def _get_bnet_id(self, event: AstrMessageEvent, input_id: str='') -> str:
         if input_id and input_id.strip():
@@ -3328,24 +3410,15 @@ class OverstatsPlugin(Star):
         bind_id = await self._get_user_bind_id(user_id)
         return bind_id
 
-    @staticmethod
-    def _extract_at_qq(text: str) -> str:
-        """从 AstrBot 的 @ 文本里取出被 @ 的目标 ID。
+    def _extract_at_qq(self, text: str) -> str:
+        """从 AstrBot 的 @ 文本里取出第一个被 @ 的目标 ID。
 
-        aiocqhttp 适配器把「非机器人」的 @ 拼进 message_str 时用的是
-        ` @昵称(QQ号) `（昵称可能带空格），所以先按 `@...(数字)` 取 QQ 号；
-        QQ 官方等适配器也可能把 @ 留成 `<@!openid>` 或 `<qqbot-at-user id="openid"/>`。
+        兼容 aiocqhttp 的 `@昵称(QQ号)`（昵称可带空格）与 QQ 官方的
+        `<@!openid>` / `<qqbot-at-user id="openid"/>` 两种写法。
         返回空串表示不是可识别的 @ 形式。
         """
-        t = str(text or '')
-        match = re.search(r'@[^@()\n]*\((\d{4,})\)', t)
-        if match:
-            return match.group(1)
-        match = re.search(r'<qqbot-at-user\s+id="([^"]+)"', t)
-        if match:
-            return match.group(1)
-        match = re.search(r'<@!?([^>\s]+)>', t)
-        return match.group(1) if match else ''
+        found = self._extract_all_at_qq(text)
+        return found[0] if found else ''
 
     def _parse_treemap_args(self, arg1: str='', arg2: str='') -> tuple[str | None, str | None]:
         bnet_id = None

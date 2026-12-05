@@ -347,17 +347,25 @@ async def dashen_rank_history(plugin, event: AstrMessageEvent, arg1: str = '', a
 
 
 async def dashen_sameplay(plugin, event: AstrMessageEvent, p1: str = '', p2: str = ''):
-    """深度分析两位玩家一同游玩开黑时的战绩与胜率。"""
+    """深度分析两位玩家一同游玩开黑时的战绩与胜率。
+
+    两个参数都可以直接 @ 对方：按 @ 出现的顺序填进「玩家一 / 玩家二」
+    （只 @ 一个人时是自己与他）。
+    """
     p1 = (p1 or '').strip()
     p2 = (p2 or '').strip()
-    bound_id = await plugin._get_bnet_id(event) or ''
-    if p1 and (not p2):
-        p2 = p1
-        p1 = bound_id
-    elif not p1 and p2:
-        p1 = bound_id
+    at_bids, at_err = await plugin._resolve_at_targets(event, '同玩')
+    if at_err:
+        yield plugin._plain_error_result(event, at_err)
+        return
+    slots = [s for s in plugin._fill_at_bids([p1, p2], at_bids) if (s or '').strip()]
+    bound_id = await plugin._get_self_bnet_id(event) or ''
+    if len(slots) >= 2:
+        p1, p2 = slots[0], slots[1]
+    elif len(slots) == 1:
+        p1, p2 = bound_id, slots[0]
     else:
-        p1 = bound_id
+        p1, p2 = bound_id, ''
     if not p1:
         _gate = await plugin._maintenance_gate(event)
         if _gate:

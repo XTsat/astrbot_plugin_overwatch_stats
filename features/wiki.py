@@ -11,7 +11,12 @@ async def ow_hero_compare(
     参数（可无序）: 玩家1 玩家2 [英雄] [快速/竞技] [赛季号]
     只给一个玩家时，另一位用当前绑定账号补位。
     """
-    positional, kw = plugin._extract_keywords([arg1, arg2, arg3, arg4, arg5])
+    at_bids, at_err = await plugin._resolve_at_targets(event, '对比')
+    if at_err:
+        yield plugin._plain_error_result(event, at_err)
+        return
+    raw_args = plugin._fill_at_bids([arg1, arg2, arg3, arg4, arg5], at_bids)
+    positional, kw = plugin._extract_keywords(raw_args)
     mode = kw.get('game_mode', 'quick')
     players: list[str] = []
     hero = ''
@@ -19,13 +24,14 @@ async def ow_hero_compare(
     for item in positional:
         if item.isdigit() and season is None:
             season = int(item)
-        elif ('#' in item or '＃' in item) and len(players) < 2:
-            players.append(item)
+        elif '#' in item or '＃' in item:
+            if len(players) < 2:
+                players.append(item)
         elif not hero:
             hero = item
 
     if len(players) == 1:
-        bound_id = await plugin._get_bnet_id(event) or ''
+        bound_id = await plugin._get_self_bnet_id(event) or ''
         if bound_id:
             players = [bound_id, players[0]]
 
